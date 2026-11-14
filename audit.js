@@ -177,7 +177,7 @@ async function __audit(){
       STATE.workouts.unshift(w);
     }
   }
-  const owned=ownedCaps(); R.never=EXERCISES.filter(e=>e.type==="strength"&&exAvailable(e,owned)&&!blocked.includes(e.id)&&!R.appear[e.id]).map(e=>e.id);
+  const owned=ownedCaps(); R.never=EXERCISES.filter(e=>e.type==="strength"&&!e.custom&&exAvailable(e,owned)&&!blocked.includes(e.id)&&!R.appear[e.id]).map(e=>e.id);
   Object.values(R.foci).forEach(r=>{ r.distinct=Object.keys(r.distinct).length; });
   const pg={up:0,flat:0,down:0,n:0}; for(const id in R.progress){ const a=R.progress[id]; if(a.length<4) continue; pg.n++; const q=Math.max(1,Math.floor(a.length/4)); const f0=a.slice(0,q).reduce((x,y)=>x+y,0)/q, f1=a.slice(-q).reduce((x,y)=>x+y,0)/q; if(f1>f0*1.02) pg.up++; else if(f1<f0*0.98) pg.down++; else pg.flat++; }
   R.progress=pg;

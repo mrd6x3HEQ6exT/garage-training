@@ -565,6 +565,44 @@ await (async()=>{
   h=harness({offline:true}); h.store.set("./index.html",new h.Resp("APP")); r=await timed(h.fire("u"));
   T("sw: offline and uncached falls back to the app page", r.body==="APP", r.body);
 })();
+// --- v47 Claude Coach: brief, extract, validate, apply (queue 2026-11-14 item 13) ---
+{ T("coach: module exists", typeof coachPlan==="function"&&typeof coachBrief==="function"&&typeof coachExtract==="function");
+  if(typeof coachPlan==="function"){
+  const saved={s:JSON.parse(JSON.stringify(STATE.settings)),cur:STATE.current,tpl:JSON.parse(JSON.stringify(STATE.templates||[]))};
+  const brief=coachBrief();
+  T("coach brief: has the reply format and the exercise list", brief.includes("```rackroll")&&brief.includes("== EXERCISES I CAN DO")&&brief.includes("bb_bench |"));
+  T("coach brief: lists no banned exercise", (STATE.settings.blocked||[]).every(id=>!brief.includes("\n"+id+" |")));
+  T("coach extract: finds the fenced block", !!coachExtract("blah\n```rackroll\n{\"v\":1,\"actions\":[]}\n```\nthanks").data);
+  T("coach extract: bare JSON with actions works", !!coachExtract('{"v":1,"actions":[{"do":"ban","ids":["bb_row"]}]}').data);
+  T("coach extract: no block -> error", !!coachExtract("just words").error);
+  T("coach extract: broken JSON -> error", !!coachExtract("```rackroll\n{\"actions\":[\n```").error);
+  const p=coachPlan({v:1,actions:[
+    {do:"custom_exercise",id:"cx_test_move",name:"Test move",pattern:"squat",role:"accessory",primary:["quads"],secondary:["glutes"],requires:["dumbbells"]},
+    {do:"workout",name:"T",focus:"lower",duration:45,groups:[["trap_squat"],["cx_test_move","bb_calf_raise"],["nope"]],save:true},
+    {do:"ban",ids:["front_raise","nope2"]},{do:"setting",key:"bikeWork",value:25},{do:"setting",key:"hrMax",value:1},{do:"setting",key:"goal",value:"nonsense"},
+    {do:"plan",day:"Wed",pm:"push"},{do:"plan",day:"Xyz",pm:"push"},{do:"custom_exercise",id:"bb_bench",name:"Hijack",pattern:"squat",role:"accessory",primary:["quads"],requires:[]},
+    {do:"rm -rf"},null]});
+  T("coach plan: valid actions accepted", p.changes.length===5, p.changes.map(c=>c.desc).join(" | "));
+  T("coach plan: bad actions skipped with a reason", p.skipped.length>=7, p.skipped.join(" | "));
+  T("coach plan: can't overwrite a built-in exercise", p.skipped.some(x=>/built-in/.test(x)));
+  T("coach plan: nothing changes before Apply", STATE.settings.bikeWork===saved.s.bikeWork&&!(STATE.settings.blocked||[]).includes("front_raise")&&!exById("cx_test_move"));
+  const nTpl=(STATE.templates||[]).length;
+  coachApply(p);
+  T("coach apply: custom exercise merged into the library", !!exById("cx_test_move")&&exById("cx_test_move").custom===true);
+  T("coach apply: workout saved with the custom exercise", (STATE.templates||[]).length===nTpl+1&&STATE.templates[0].items.join(",")==="trap_squat,cx_test_move,bb_calf_raise", STATE.templates[0]&&STATE.templates[0].items.join(","));
+  T("coach apply: ban / setting / plan applied", (STATE.settings.blocked||[]).includes("front_raise")&&STATE.settings.bikeWork===25&&STATE.settings.plan[3].pm==="push");
+  let auto=0; for(let i=0;i<30;i++){ if(generate("lower",45,"circuit").exercises.some(e=>e.id==="cx_test_move")) auto++; }
+  T("coach: custom exercises are never auto-picked", auto===0, auto);
+  // a workout with logged sets is never replaced: the new one is saved instead
+  STATE.current=generate("push",45,"circuit"); STATE.current.exercises[0].sets[0].done=true; const curId=STATE.current.id;
+  const p2=coachPlan({v:1,actions:[{do:"workout",focus:"push",groups:[["bb_bench"]]}]}); coachApply(p2);
+  T("coach: never replaces a workout that has logged sets", STATE.current.id===curId&&/saved, not loaded/.test(p2.changes[0].desc), p2.changes[0]&&p2.changes[0].desc);
+  // custom exercises ride along in a backup and come back on restore
+  const bk=JSON.parse(backupJSON()); STATE.settings.customExercises=[]; mergeCustomExercises();
+  T("coach: removing the custom list removes it from the library", !exById("cx_test_move"));
+  importData(JSON.stringify({settings:{customExercises:bk.settings.customExercises}}));
+  T("coach: restore brings custom exercises back", !!exById("cx_test_move"));
+  STATE.settings=saved.s; STATE.current=saved.cur; STATE.templates=saved.tpl; mergeCustomExercises(); } }
 // --- v47 suggested start weight for a never-logged exercise (queue 2026-11-14 item 8) ---
 { const savedWk=STATE.workouts, savedGoal=STATE.settings.goal; STATE.settings.goal="weight";
   const sess=(ex)=>({id:"s"+Math.random(),date:Date.now()-2*864e5,focus:"pull",focusName:"Pull",exercises:[ex],conditioning:[],groups:[]});

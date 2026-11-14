@@ -1066,6 +1066,7 @@ async function boot(){
   }
   if(cur) STATE.current=cur;
   const tab=await loadKey("gym_tab"); if(tab&&["today","log","prog","gear","set"].includes(tab)) STATE.tab=tab;
+  mergeCustomExercises();
   reconcileMode();
   render();
   ensurePersist();
@@ -1676,7 +1677,7 @@ function generate(focusKey,duration,mode){ PICK_REPEAT_FALLBACK=0;
   // list "back" as a secondary muscle (rack_pull as primary), so hitsFocus let them onto Pull —
   // good morning landed on ~half of Pull days. All five remain on Lower; rows, pulldowns and
   // shrugs still cover back, so no Pull muscle loses coverage. Manual swaps are not filtered.
-  const pool=EXERCISES.filter(e=>e.type==="strength"&&exAvailable(e,owned)&&!blocked.has(e.id)&&!(focusKey==="pull"&&e.pattern==="hinge"));
+  const pool=EXERCISES.filter(e=>e.type==="strength"&&!e.custom&&exAvailable(e,owned)&&!blocked.has(e.id)&&!(focusKey==="pull"&&e.pattern==="hinge")); // custom (Claude) exercises: never auto-picked
   const recent=recentExerciseIds(3); recentSameFocusIds(focusKey).forEach(id=>recent.add(id));
   const sCount=(()=>{ const g=goalDef(); const sc=g.scheme||{};
     // average seconds per set for this goal (work + rest), weighted toward accessories.
@@ -2195,7 +2196,7 @@ function swapCandidates(exData,w){
   const CFX_CAP=w.exercises.length>=8?3:2;
   const cfxCount={}; otherAll.forEach(o=>{ if(o.cfx) cfxCount[o.cfx]=(cfxCount[o.cfx]||0)+1; });
   const cfxOK=e=>{ if(!e.cfx) return true; return (cfxCount[e.cfx]||0)<CFX_CAP; };
-  const baseFilter=e=>e.type==="strength"&&exAvailable(e,owned)&&e.id!==exData.id&&!inWO.has(e.id)&&!blocked.has(e.id)&&!stationConflict(groupStations,e)&&capOK(others,e)&&!simBlockedIds.has(e.id)&&muscleOK(e)&&cfxOK(e);
+  const baseFilter=e=>e.type==="strength"&&!e.custom&&exAvailable(e,owned)&&e.id!==exData.id&&!inWO.has(e.id)&&!blocked.has(e.id)&&!stationConflict(groupStations,e)&&capOK(others,e)&&!simBlockedIds.has(e.id)&&muscleOK(e)&&cfxOK(e);
   // Was: fell through to the ENTIRE strength database with no focus check at all once the
   // same-muscle pool ran dry — measured firing on 74% of swap slots after the exercise
   // library was curated down (20-exercise lower pool + per-circuit station/family
@@ -2375,6 +2376,12 @@ function releaseWake(){ const s=wakeLock; wakeLock=null; _wakeWarned=false; try{
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&STATE.current&&STATE.current.startedAt&&STATE.settings.keepAwake) requestWake(); });
 
 document.getElementById("modal").addEventListener("click",e=>{ const m=e.currentTarget; if(e.target===m){ m.classList.remove("show"); return; } const ac=e.target.closest("[data-action]"); if(!ac) return; const a=ac.dataset.action;
+  if(a==="coachpreview"){ const ta=document.getElementById("coachPaste"); renderCoachPreview(ta?ta.value:""); return; }
+  if(a==="coachclose"){ COACH_PENDING=null; m.classList.remove("show"); return; }
+  if(a==="coachapply"){ const plan=COACH_PENDING; if(!plan||!plan.changes.length) return; COACH_PENDING=null;
+    const loaded=plan.changes.some(c=>c.kind==="workout"&&/^Load/.test(c.desc));
+    if(loaded&&STATE.current&&!confirm("Replace today's unfinished workout with Claude's?")) return;
+    coachApply(plan); m.classList.remove("show"); if(loaded) STATE.tab="today"; render(); toast("Applied "+plan.changes.length+" change"+(plan.changes.length===1?"":"s")+" from Claude"); return; }
   if(a==="openyt"){ let win=null; try{ win=window.open(ac.dataset.url,"_blank","noopener"); }catch(e2){} if(!win) toast("Blocked here — tap Copy, paste in your browser"); else m.classList.remove("show"); }
   else if(a==="copyurl"){ toast(copyText(ac.dataset.url)?"Link copied — paste in your browser":"Press-and-hold the link below to copy"); }
   else if(a==="copydata"){ const out=document.getElementById("syncOut"); toast(copyText(out?out.textContent:"")?"Data copied — paste it on your other device":"Press-and-hold the box to select & copy"); }
@@ -2667,7 +2674,7 @@ function renderWorkout(w,editable){
     if(UI.addExOpen) html+=renderAddExercise(w);
     if(UI.cardioB&&UI.cardioB.open) html+=renderCardioBuilder();
     html+=`<textarea class="in" data-field="note" placeholder="Session notes (sleep, energy, tweaks)…" style="width:100%;min-height:54px;margin-top:6px;padding:9px;font-size:13px">${esc(w.note||"")}</textarea>
-      <div class="row wo-actions" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn primary" id="finishBtn" style="flex:1 1 100%" data-action="finish">Finish &amp; log</button>${feat("budget")?`<button class="btn" data-action="budget" title="Fit the rest to your time">⏱</button>`:""}<button class="btn" style="flex:1 1 auto" data-action="savetpl" title="Save as reusable workout">★ Save</button><button class="btn" style="flex:1 1 auto" data-action="print">Print</button><button class="btn" style="flex:1 1 auto" data-action="exporttxt">📄 Export .txt</button><button class="btn ghost sm ${UI.moreOpen.has("woactions")?"on":""}" data-action="more" data-id="woactions" title="More actions">•••</button></div>${UI.moreOpen.has("woactions")?`<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" style="color:var(--cold)" data-action="discard">Clear workout…</button></div>`:""}`;
+      <div class="row wo-actions" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn primary" id="finishBtn" style="flex:1 1 100%" data-action="finish">Finish &amp; log</button>${feat("budget")?`<button class="btn" data-action="budget" title="Fit the rest to your time">⏱</button>`:""}<button class="btn" style="flex:1 1 auto" data-action="savetpl" title="Save as reusable workout">★ Save</button><button class="btn" style="flex:1 1 auto" data-action="print">Print</button><button class="btn" style="flex:1 1 auto" data-action="exporttxt">📄 Export .txt</button><button class="btn ghost sm ${UI.moreOpen.has("woactions")?"on":""}" data-action="more" data-id="woactions" title="More actions">•••</button></div>${UI.moreOpen.has("woactions")?`<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button class="btn sm" data-action="coachexport">Ask Claude about this workout</button><button class="btn sm" data-action="coachimport">Import from Claude</button><button class="btn ghost sm" style="color:var(--cold)" data-action="discard">Clear workout…</button></div>`:""}`;
   }
   return html+`</div>`;
 }
@@ -3074,6 +3081,8 @@ function renderSettings(){
         return `<div class="planrow"><span class="pd">${d}</span>${sel("am")}${sel("pm")}</div>`; }).join("")+`<div class="hint" style="margin-top:4px">Two slots a day — morning cardio, afternoon lift. The Train tab pre-selects whichever fits the time of day.</div>`; }
     html+=accSection("features","Features",Object.keys(STATE.settings.feat).filter(k=>feat(k)).length+" on",fb,`<div class="hint" style="margin-bottom:8px">Flip any of these on or off — they're all optional.</div>`); }
   html+=libEntryPanel();
+  html+=`<div class="panel"><div class="eyebrow">Claude Coach</div><div class="hint" style="margin:8px 0 12px">“Export to Claude” sends a coach brief (your setup, plan, recovery, last 10 sessions and the exercises you can do) to the Claude app. Ask it to review your training or build a workout. Paste its reply into “Import from Claude”: you see every change before anything is applied.${(s.customExercises||[]).length?` Custom exercises from Claude: ${(s.customExercises||[]).map(x=>esc(x.name)).join(", ")}.`:""}</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-action="coachexport">Export to Claude</button><button class="btn sm" data-action="coachimport">Import from Claude</button></div></div>`;
   html+=`<div class="panel"><div class="eyebrow">Data</div><div class="hint" style="margin:8px 0 12px">Stored on this device. ${UI.persisted===true?`<b style="color:var(--ready)">Protected</b> — the browser won’t clear it to free up space.`:UI.persisted===false?`<b style="color:var(--amber)">Not protected</b> — the browser may clear it when the phone is low on space. Install the app (⋮ → Add to Home screen) and keep backups.`:`Keep backups — this browser doesn’t say whether it keeps app data permanently.`}</div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-action="sync">Sync / transfer ↔ device</button><button class="btn sm" data-action="export">Save backup file</button>${(canShareFiles()||hasFolderPicker())?`<button class="btn sm" data-action="sharebk">Send to Drive</button>`:""}<button class="btn sm" data-action="exportcsv">Export CSV</button><button class="btn sm" data-action="importfile">Import backup file</button></div>
     <div class="hint" style="margin-top:8px">${s.lastBackupTs?`Last backup: ${new Date(s.lastBackupTs).toLocaleDateString(undefined,{month:"short",day:"numeric"})} · ${unbackedCount()} session${unbackedCount()===1?"":"s"} since.`:"No backup saved yet — save one now to be safe."} <b>CSV</b> exports every set for Sheets or any other app.</div>
@@ -3188,6 +3197,203 @@ function exportSessionName(w,ctx){ const d=new Date(); const pad=n=>String(n).pa
   const tag=ctx==="log"?"":(w.startedAt?"-inprogress":"-planned");
   return "rack-and-roll-session-"+d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"_"+pad(d.getHours())+"-"+pad(d.getMinutes())+"-"+pad(d.getSeconds())+"-"+(w.focus||"session")+tag+".txt"; }
 function downloadSessionExport(w,ctx){ if(!w) return; const blob=new Blob([exportSessionTxt(w,ctx)],{type:"text/plain"}); const url=URL.createObjectURL(blob); const a=document.createElement("a"); a.href=url; a.download=exportSessionName(w,ctx); a.click(); URL.revokeObjectURL(url); }
+
+/* ---------------- Claude Coach: export a brief, import Claude's changes (v47) ----------------
+   Export: a plain-text brief (setup, plan, recovery, recent sessions, the exercises the user
+   can do, and the reply format) sent to the Claude app through the share sheet (or copied).
+   Import: Claude ends its reply with a ```rackroll JSON block. The app validates every action
+   against its own data (exercise ids, owned gear, foci, setting ranges), shows a preview, and
+   changes nothing until the user taps Apply. No API key, no network call. */
+const COACH_DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const COACH_SETTINGS={
+  baseDuration:{ok:v=>[30,45,60].includes(v),label:"Default session length",fmt:v=>v+" min"},
+  goal:{ok:v=>!!GOALS[v],label:"Goal",fmt:v=>(GOALS[v]||{}).name||v},
+  bikeWork:{ok:v=>Number.isInteger(v)&&v>=5&&v<=600,label:"Bike interval work",fmt:v=>v+" s"},
+  bikeRest:{ok:v=>Number.isInteger(v)&&v>=5&&v<=600,label:"Bike interval rest",fmt:v=>v+" s"},
+  skiWork:{ok:v=>Number.isInteger(v)&&v>=5&&v<=600,label:"SkiErg interval work",fmt:v=>v+" s"},
+  skiRest:{ok:v=>Number.isInteger(v)&&v>=5&&v<=600,label:"SkiErg interval rest",fmt:v=>v+" s"}};
+const COACH_PATTERNS=["horiz_push","vert_push","horiz_pull","vert_pull","squat","hinge","calf","arms","abduction","core"];
+const COACH_ROLES=["compound","accessory","isolation","core"];
+const COACH_FOCI=["push","pull","lower","core","custom"];
+function knownCaps(){ const s=new Set(); DEFAULT_EQUIPMENT.concat(STATE.equipment||[]).forEach(x=>(x.caps||[]).forEach(c=>s.add(c))); return s; }
+// custom exercises live in STATE.settings.customExercises (so backups carry them) and are
+// merged into EXERCISES. They are flagged custom:true and never enter the generator or the
+// swap list (only Claude-built workouts and manual "Add exercise"), so automatic sessions,
+// tests and the coaching audit behave exactly as before.
+function mergeCustomExercises(){
+  for(let i=EXERCISES.length-1;i>=0;i--) if(EXERCISES[i].custom) EXERCISES.splice(i,1);
+  (STATE.settings.customExercises||[]).forEach(d=>{ if(!d||!d.id||EXERCISES.some(e=>e.id===d.id)) return;
+    EXERCISES.push(X(d.id,d.name,d.pattern,d.role,d.primary,d.secondary||[],d.requires||[],[],{cue:d.cue||"",custom:true})); }); }
+function coachBrief(){
+  const s=STATE.settings, G=goalDef(), owned=ownedCaps(), blocked=new Set(s.blocked||[]), nm=id=>{ const e=exById(id); return e?exDisplayName(e):id; };
+  let t="RACK & ROLL — COACH BRIEF\napp "+BUILD+" · "+new Date().toLocaleDateString(undefined,{weekday:"long",year:"numeric",month:"long",day:"numeric"})+"\n\n";
+  t+="== HOW TO HELP ME ==\n"+
+"You are my strength coach. I train alone in a garage gym with the equipment below and log every session in the Rack & Roll app. Use everything in this brief: goal, weekly plan, recovery, recent sessions (weights, reps, effort) and the exercise list.\n"+
+"Give specific, practical answers. When you suggest workouts or changes, use ONLY exercise ids from \"EXERCISES I CAN DO\" (or define a custom exercise, below).\n"+
+"To change the app, end your reply with ONE code block that starts with ```rackroll and holds JSON like this:\n"+
+"{\"v\":1,\"actions\":[ ... ]}\n"+
+"Actions (use any number):\n"+
+"  {\"do\":\"workout\",\"name\":\"Push - heavy\",\"focus\":\"push\",\"duration\":45,\"groups\":[[\"bb_bench\"],[\"db_ohp\",\"lat_raise\"]],\"save\":false}\n"+
+"     groups = the order; 1 id = straight sets, 2-3 ids = superset/circuit. focus: "+COACH_FOCI.join(" | ")+". duration: 30 | 45 | 60.\n"+
+"     save:false loads it as today's workout; save:true adds it to My Workouts.\n"+
+"  {\"do\":\"ban\",\"ids\":[...]}  {\"do\":\"unban\",\"ids\":[...]}  {\"do\":\"pin\",\"ids\":[...]}  {\"do\":\"unpin\",\"ids\":[...]}\n"+
+"  {\"do\":\"prefer\",\"ids\":[...]} (comes up more)  {\"do\":\"avoid\",\"ids\":[...]} (comes up less)  {\"do\":\"neutral\",\"ids\":[...]}\n"+
+"  {\"do\":\"setting\",\"key\":\"<"+Object.keys(COACH_SETTINGS).join(" | ")+">\",\"value\":...}  (goal values: "+Object.keys(GOALS).join(", ")+")\n"+
+"  {\"do\":\"plan\",\"day\":\"Wed\",\"am\":\"bike\",\"pm\":\"push\"}  (day: "+COACH_DAYS.join("/")+"; slot values: any focus id below or \"\" to clear; leave a slot out to keep it)\n"+
+"  {\"do\":\"custom_exercise\",\"id\":\"cx_short_name\",\"name\":\"...\",\"pattern\":\"<"+COACH_PATTERNS.join(" | ")+">\",\"role\":\"<"+COACH_ROLES.join(" | ")+">\",\"primary\":[\"<muscle>\"],\"secondary\":[...],\"requires\":[\"<equipment capability>\"],\"cue\":\"one line\"}\n"+
+"     muscles: "+MUSCLE_ORDER.join(", ")+". requires = capabilities from MY EQUIPMENT. A custom exercise can then be used in a workout action.\n"+
+"  {\"do\":\"remove_custom\",\"id\":\"cx_...\"}\n"+
+"The app shows me every change before applying it. Leave the block out when you're only answering a question.\n\n";
+  t+="== MY SETUP ==\n";
+  t+="Goal: "+G.name+" — "+(G.blurb||"")+"\n";
+  t+="Session length (what the app will build): Push "+resolvedDuration("push")+" min, Pull "+resolvedDuration("pull")+" min, Lower "+resolvedDuration("lower")+" min. Style: "+(G.circuit?"circuits (set by goal)":G.straight?"straight sets (set by goal)":s.mode)+". Experience: "+(s.experience||"?")+".\n";
+  t+="Bike intervals "+(s.bikeWork||40)+"s work / "+(s.bikeRest||80)+"s rest; SkiErg "+(s.skiWork||30)+"s / "+(s.skiRest||30)+"s.\n";
+  if(feat("planner")){ t+="Weekly plan:\n"; COACH_DAYS.forEach((d,i)=>{ const p=(s.plan||{})[i]||{}; if(p.am||p.pm) t+="  "+d+": "+(p.am?"AM "+((FOCI[p.am]||{}).name||p.am):"")+(p.am&&p.pm?" · ":"")+(p.pm?"PM "+((FOCI[p.pm]||{}).name||p.pm):"")+"\n"; }); }
+  if(feat("injury")&&(s.injuries||[]).length) t+="Injury flags (go easy): "+s.injuries.join(", ")+"\n";
+  const rw=s.recWeights||{}; const prefer=Object.keys(rw).filter(k=>rw[k]===1), avoid=Object.keys(rw).filter(k=>rw[k]===-1);
+  if(prefer.length) t+="I like (comes up more): "+prefer.map(nm).join(", ")+"\n";
+  if(avoid.length) t+="Less often: "+avoid.map(nm).join(", ")+"\n";
+  if((s.pinned||[]).length) t+="Pinned (always in): "+s.pinned.map(nm).join(", ")+"\n";
+  if((s.blocked||[]).length) t+="Banned (never): "+s.blocked.map(nm).join(", ")+"\n";
+  t+="Focus ids: "+Object.keys(FOCI).filter(k=>k!=="custom").map(k=>k+"="+FOCI[k].name).join(", ")+"\n";
+  t+="\n== MY EQUIPMENT (capabilities in brackets) ==\n";
+  (STATE.equipment||[]).filter(x=>x.on).forEach(x=>{ t+="  "+x.name+(x.note?" ("+x.note+")":"")+" ["+(x.caps||[]).join(",")+"]\n"; });
+  const r=readiness(); t+="\n== RECOVERY NOW (100 = fresh) ==\n  "+MUSCLE_ORDER.map(m=>(MUSCLE_LABEL[m]||m)+" "+Math.round((r[m]!=null?r[m]:1)*100)).join(" · ")+"\n";
+  const vol=weeklyVolume(28); t+="\n== LAST 4 WEEKS: hard sets per week (main muscle 1, helper 0.5) ==\n  "+MUSCLE_ORDER.map(m=>(MUSCLE_LABEL[m]||m)+" "+((vol[m]||0)/4).toFixed(1)).join(" · ")+"\n";
+  if(STATE.current) t+="\n== TODAY'S WORKOUT (not finished yet) ==\n"+exportSessionTxt(STATE.current,"current").split("\nSETTINGS CONTEXT")[0]+"\n";
+  const recent=STATE.workouts.filter(w=>!w.ref).slice(0,10);
+  t+="\n== MY LAST "+recent.length+" SESSIONS (newest first) ==\n";
+  recent.forEach(w=>{ t+=exportSessionTxt(w,"log").split("\nSETTINGS CONTEXT")[0]+"\n"; });
+  t+="\n== EXERCISES I CAN DO (id | name | pattern | role | muscles: main / helpers | equipment) ==\n";
+  EXERCISES.filter(e=>e.type==="strength"&&exAvailable(e,owned)&&!blocked.has(e.id)).forEach(e=>{
+    t+=e.id+" | "+exDisplayName(e)+(e.custom?" (custom)":"")+" | "+e.pattern+" | "+e.role+" | "+(e.primary||[]).join(",")+" / "+(e.secondary||[]).join(",")+" | "+(e.requires||[]).join(",")+"\n"; });
+  return t;
+}
+// Pull the ```rackroll block (or a bare {"v":1,"actions":[...]} object) out of Claude's reply.
+function coachExtract(text){ const s=String(text||"");
+  const m=s.match(/```\s*rackroll\s*([\s\S]*?)```/i); let body=m?m[1]:null;
+  if(!body){ const i=s.indexOf("{"), j=s.lastIndexOf("}"); if(i>=0&&j>i&&/"actions"\s*:/.test(s)) body=s.slice(i,j+1); }
+  if(!body) return {error:"No ```rackroll block found in that text."};
+  try{ const d=JSON.parse(body.trim()); if(!d||!Array.isArray(d.actions)) return {error:"The block has no \"actions\" list."}; return {data:d}; }
+  catch(e){ return {error:"The block isn't valid JSON ("+e.message+")."}; } }
+// Validate every action against the app's own data. Returns {changes:[{desc,apply}], skipped:[reason]}.
+// Nothing is changed here — apply() closures run only when the user taps Apply.
+function coachPlan(d){
+  const out={changes:[],skipped:[]}; const acts=(d.actions||[]).slice(0,50);
+  if((d.actions||[]).length>50) out.skipped.push("Only the first 50 actions are used.");
+  const owned=ownedCaps(), caps=knownCaps(); const s=STATE.settings;
+  const strId=x=>typeof x==="string"&&x.length>0&&x.length<=40;
+  // custom exercises first, so a workout in the same reply can use them
+  const pendingCustom={};
+  const exists=id=>!!exById(id)||!!pendingCustom[id];
+  const isBuiltIn=id=>{ const e=exById(id); return !!e&&!e.custom; };
+  acts.filter(a=>a&&a.do==="custom_exercise").forEach(a=>{
+    const bad=[]; const id=String(a.id||"");
+    if(!/^cx_[a-z0-9_]{2,30}$/.test(id)) bad.push("id must look like cx_short_name");
+    if(isBuiltIn(id)) bad.push("that id is a built-in exercise");
+    const name=typeof a.name==="string"?a.name.trim():""; if(name.length<2||name.length>60) bad.push("name must be 2–60 characters");
+    if(!COACH_PATTERNS.includes(a.pattern)) bad.push("unknown pattern \""+a.pattern+"\"");
+    if(!COACH_ROLES.includes(a.role)) bad.push("unknown role \""+a.role+"\"");
+    const pri=Array.isArray(a.primary)?a.primary:[], sec=Array.isArray(a.secondary)?a.secondary:[], req=Array.isArray(a.requires)?a.requires:[];
+    if(pri.length<1||pri.length>2||pri.some(m=>!MUSCLE_ORDER.includes(m))) bad.push("primary must be 1–2 of: "+MUSCLE_ORDER.join(", "));
+    if(sec.length>4||sec.some(m=>!MUSCLE_ORDER.includes(m))) bad.push("secondary muscles must come from the muscle list");
+    if(req.length>5||req.some(c=>!caps.has(c))) bad.push("unknown equipment capability in requires");
+    if(bad.length){ out.skipped.push("Custom exercise "+(name||id||"?")+": "+bad.join("; ")); return; }
+    const def={id,name,pattern:a.pattern,role:a.role,primary:pri.slice(),secondary:sec.slice(),requires:req.slice(),cue:typeof a.cue==="string"?a.cue.slice(0,160):""};
+    const missing=req.filter(c=>!owned.has(c)); pendingCustom[id]=def;
+    out.changes.push({kind:"custom",desc:(exById(id)?"Update":"Add")+" custom exercise "+name+(missing.length?" — needs gear you have switched off ("+missing.join(", ")+")":""),apply:()=>{ const list=(s.customExercises||[]).filter(x=>x.id!==id); list.push(def); s.customExercises=list; }});
+  });
+  acts.forEach(a=>{
+    if(!a||typeof a!=="object"){ out.skipped.push("An action that isn't an object."); return; }
+    const kind=a.do;
+    if(kind==="custom_exercise") return;
+    if(kind==="remove_custom"){ const id=String(a.id||""); const e=exById(id);
+      if(!e||!e.custom){ out.skipped.push("Remove custom: no custom exercise \""+id+"\"."); return; }
+      out.changes.push({kind,desc:"Remove custom exercise "+e.name,apply:()=>{ s.customExercises=(s.customExercises||[]).filter(x=>x.id!==id); }}); return; }
+    if(["ban","unban","pin","unpin","prefer","avoid","neutral"].includes(kind)){
+      const ids=Array.isArray(a.ids)?a.ids:[]; const ok=[], bad=[];
+      ids.forEach(id=>{ if(strId(id)&&exists(id)) ok.push(id); else bad.push(String(id)); });
+      if(bad.length) out.skipped.push(kind+": unknown exercise "+bad.join(", ")+".");
+      if(!ok.length) return;
+      const label={ban:"Ban",unban:"Unban",pin:"Pin",unpin:"Unpin",prefer:"Show more often",avoid:"Show less often",neutral:"Back to normal frequency"}[kind];
+      const names=ok.map(id=>{ const e=exById(id); return e?exDisplayName(e):(pendingCustom[id]||{}).name||id; }).join(", ");
+      out.changes.push({kind,desc:label+": "+names,apply:()=>{
+        if(kind==="ban"){ s.blocked=[...new Set([...(s.blocked||[]),...ok])]; s.pinned=(s.pinned||[]).filter(x=>!ok.includes(x)); }
+        if(kind==="unban") s.blocked=(s.blocked||[]).filter(x=>!ok.includes(x));
+        if(kind==="pin"){ s.pinned=[...new Set([...(s.pinned||[]),...ok])]; s.blocked=(s.blocked||[]).filter(x=>!ok.includes(x)); }
+        if(kind==="unpin") s.pinned=(s.pinned||[]).filter(x=>!ok.includes(x));
+        if(kind==="prefer"||kind==="avoid"||kind==="neutral"){ if(!s.recWeights) s.recWeights={}; ok.forEach(id=>{ if(kind==="neutral") delete s.recWeights[id]; else s.recWeights[id]=kind==="prefer"?1:-1; }); } }});
+      return; }
+    if(kind==="setting"){ const def=COACH_SETTINGS[a.key]; const v=a.value;
+      if(!def){ out.skipped.push("Setting \""+a.key+"\" can't be changed from Claude."); return; }
+      if(!def.ok(v)){ out.skipped.push(def.label+": "+JSON.stringify(v)+" is out of range."); return; }
+      out.changes.push({kind,desc:def.label+": "+def.fmt(s[a.key])+" → "+def.fmt(v),apply:()=>{ s[a.key]=v;
+        if(a.key==="goal"){ s._modeSynced=0; reconcileMode(); }
+        if(a.key==="baseDuration"&&!s._durPicked) s.duration=v; }}); return; }
+    if(kind==="plan"){ const di=COACH_DAYS.findIndex(x=>x.toLowerCase()===String(a.day||"").slice(0,3).toLowerCase());
+      if(di<0){ out.skipped.push("Plan: unknown day \""+a.day+"\"."); return; }
+      const slots={}; let bad=false;
+      ["am","pm"].forEach(sl=>{ if(a[sl]===undefined) return; if(a[sl]===""||a[sl]===null) slots[sl]=""; else if(FOCI[a[sl]]) slots[sl]=a[sl]; else bad=true; });
+      if(bad){ out.skipped.push("Plan "+COACH_DAYS[di]+": unknown focus."); return; }
+      if(!Object.keys(slots).length){ out.skipped.push("Plan "+COACH_DAYS[di]+": no am/pm given."); return; }
+      const lbl=v=>v?((FOCI[v]||{}).name||v):"nothing";
+      out.changes.push({kind,desc:"Plan "+COACH_DAYS[di]+": "+Object.keys(slots).map(sl=>sl.toUpperCase()+" "+lbl(slots[sl])).join(", ")+(feat("planner")?"":" (turns the planner on)"),apply:()=>{
+        if(!s.plan) s.plan={}; if(!s.plan[di]||typeof s.plan[di]!=="object") s.plan[di]={};
+        Object.keys(slots).forEach(sl=>{ if(slots[sl]) s.plan[di][sl]=slots[sl]; else delete s.plan[di][sl]; });
+        if(!s.feat) s.feat={}; s.feat.planner=true; }}); return; }
+    if(kind==="workout"){
+      const focus=COACH_FOCI.includes(a.focus)?a.focus:null; if(!focus){ out.skipped.push("Workout: focus must be one of "+COACH_FOCI.join(", ")+"."); return; }
+      const dur=[30,45,60].includes(a.duration)?a.duration:resolvedDuration(focus);
+      const groups=Array.isArray(a.groups)?a.groups.filter(Array.isArray):[];
+      const seen=new Set(), bad=[], noGear=[]; const cleanGroups=[];
+      groups.forEach(g=>{ const items=[]; g.forEach(id=>{ if(!strId(id)||!exists(id)){ bad.push(String(id)); return; } if(seen.has(id)) return;
+        const def=exById(id)||pendingCustom[id]; if(def&&!exAvailable(def,owned)){ noGear.push(id); return; } seen.add(id); items.push(id); });
+        if(items.length) cleanGroups.push(items.slice(0,4)); });
+      if(bad.length) out.skipped.push("Workout: unknown exercise "+bad.join(", ")+".");
+      if(noGear.length) out.skipped.push("Workout: no gear switched on for "+noGear.join(", ")+".");
+      if(!cleanGroups.length){ out.skipped.push("Workout: no usable exercises."); return; }
+      const name=(typeof a.name==="string"&&a.name.trim()?a.name.trim():(FOCI[focus].name+" (Claude)")).slice(0,60);
+      const n=cleanGroups.reduce((x,g)=>x+g.length,0);
+      const logged=!!(STATE.current&&(STATE.current.exercises||[]).some(e=>(e.sets||[]).some(x=>x.done)));
+      const save=a.save===true||logged;
+      out.changes.push({kind,desc:(save?"Save to My Workouts":"Load as today's workout")+": "+name+" — "+n+" exercise"+(n===1?"":"s")+", "+dur+" min"+(logged&&a.save!==true?" (saved, not loaded: today's workout already has logged sets)":(!save&&STATE.current?" (replaces today's unfinished workout)":"")),apply:()=>{
+        const items=cleanGroups.flat();
+        const tg=cleanGroups.map(g=>({type:g.length===1?"straight":(g.length===2?"superset":"circuit"),items:g.slice()}));
+        if(save){ if(!STATE.templates) STATE.templates=[]; STATE.templates.unshift({id:"t"+Date.now()+Math.floor(Math.random()*1000),name,focus,focusName:FOCI[focus].name,duration:dur,mode:s.mode,items,groups:tg,conds:[],fromClaude:true}); return; }
+        const exercises=items.map(id=>{ const e=exById(id); return e?buildLoggable(e):null; }).filter(Boolean);
+        STATE.current={id:"w"+Date.now(),date:Date.now(),focus,focusName:FOCI[focus].name,duration:dur,mode:s.mode,exercises,conditioning:[],groups:tg,note:"",fromClaude:name};
+        normalizeGroupSets(STATE.current); }}); return; }
+    out.skipped.push("Unknown action \""+String(kind)+"\".");
+  });
+  return out;
+}
+// Apply a planned import. Order: custom exercises (merged into the library) first, then the
+// rest. Saves every store that may have changed.
+function coachApply(plan){
+  plan.changes.filter(c=>c.kind==="custom"||c.kind==="remove_custom").forEach(c=>c.apply());
+  mergeCustomExercises();
+  plan.changes.filter(c=>c.kind!=="custom"&&c.kind!=="remove_custom").forEach(c=>c.apply());
+  pSet(); pTpl(); pCur();
+}
+async function coachExport(){ const t=coachBrief();
+  try{ if(navigator.share){ await navigator.share({title:"Rack & Roll coach brief",text:t}); return; } }catch(e){ if(e&&e.name==="AbortError") return; }
+  if(copyText(t)) toast("Coach brief copied — paste it into Claude"); else toast("Couldn’t share or copy the brief"); }
+function openCoachImport(){ const m=document.getElementById("modal");
+  m.innerHTML=`<div class="mcard"><div class="mh">Import from Claude</div>
+    <div class="hint" style="margin:6px 0 8px">Paste Claude's whole reply. The app reads the <b>rackroll</b> block at the end and shows every change before anything happens.</div>
+    <textarea class="in" id="coachPaste" rows="8" style="width:100%;font-family:var(--mono);font-size:12px" placeholder="Paste Claude's reply here"></textarea>
+    <div class="row" style="gap:8px;margin-top:10px"><button class="btn primary sm" data-action="coachpreview">Preview changes</button><button class="btn ghost sm" data-action="coachclose">Cancel</button></div>
+    <div id="coachOut"></div></div>`;
+  m.classList.add("show"); }
+let COACH_PENDING=null;
+function renderCoachPreview(text){ const box=document.getElementById("coachOut"); const ex=coachExtract(text); COACH_PENDING=null;
+  if(ex.error){ box.innerHTML=`<div class="hint" style="margin-top:10px;color:var(--cold)">${esc(ex.error)}</div>`; return; }
+  const plan=coachPlan(ex.data); COACH_PENDING=plan;
+  let h=`<div class="divider"></div><div class="eyebrow" style="margin-bottom:6px">${plan.changes.length} change${plan.changes.length===1?"":"s"}</div>`;
+  h+=plan.changes.map(c=>`<div class="hint" style="color:var(--ink);margin:3px 0">✓ ${esc(c.desc)}</div>`).join("");
+  if(plan.skipped.length) h+=`<div class="eyebrow" style="margin:10px 0 4px">Skipped</div>`+plan.skipped.map(x=>`<div class="hint" style="color:var(--amber);margin:3px 0">✗ ${esc(x)}</div>`).join("");
+  if(plan.changes.length) h+=`<div class="row" style="gap:8px;margin-top:10px"><button class="btn primary sm" data-action="coachapply">Apply ${plan.changes.length} change${plan.changes.length===1?"":"s"}</button><button class="btn ghost sm" data-action="coachclose">Cancel</button></div>`;
+  box.innerHTML=h; }
 function buildPrint(w){
   const exMap={}; w.exercises.forEach(e=>exMap[e.id]=e); let g=""; let gi=0;
   w.groups.forEach(grp=>{ const mem=grp.items.map(id=>exMap[id]).filter(Boolean); if(!mem.length) return;
@@ -3252,6 +3458,8 @@ function importData(json){
     if(d.settings.feat) STATE.settings.feat=Object.assign(STATE.settings.feat||{},d.settings.feat);
     if(d.settings.plan){ STATE.settings.plan=STATE.settings.plan||{}; Object.keys(d.settings.plan).forEach(k=>{ let v=d.settings.plan[k]; if(typeof v==="string") v=v?{pm:v}:{}; STATE.settings.plan[k]=v; }); migratePlanFoci(STATE.settings.plan); }
     if(Array.isArray(d.settings.injuries)) STATE.settings.injuries=[...new Set([...(STATE.settings.injuries||[]),...d.settings.injuries])];
+    // v47: custom (Claude) exercises — union by id, the backup's copy wins
+    if(Array.isArray(d.settings.customExercises)){ const byId={}; (STATE.settings.customExercises||[]).forEach(x=>{ if(x&&x.id) byId[x.id]=x; }); d.settings.customExercises.forEach(x=>{ if(x&&typeof x.id==="string"&&/^cx_[a-z0-9_]{2,30}$/.test(x.id)) byId[x.id]=x; }); STATE.settings.customExercises=Object.values(byId); mergeCustomExercises(); }
   }
   if(Array.isArray(d.templates)&&d.templates.length){ const have=new Set((STATE.templates||[]).map(t=>t.id)); d.templates.forEach(t=>{ if(t&&t.id&&!have.has(t.id)) STATE.templates.push(t); }); pTpl(); }
   if(Array.isArray(d.bw)&&d.bw.length){ const seen=new Set((STATE.bw||[]).map(x=>x.t)); STATE.bw=[...(STATE.bw||[]),...d.bw.filter(x=>x&&x.t&&!seen.has(x.t))].sort((a,b)=>b.t-a.t); pBW(); }
@@ -3489,6 +3697,8 @@ view.addEventListener("click",e=>{
   if(a==="unban"){ STATE.settings.blocked=STATE.settings.blocked.filter(x=>x!==act.dataset.id); pSet(); renderSettings(); toast("Restored"); return; }
   if(a==="export"){ doBackup({mode:"download"}); return; }
   if(a==="sharebk"){ doBackup({}); return; }
+  if(a==="coachexport"){ coachExport(); return; }
+  if(a==="coachimport"){ openCoachImport(); return; }
   if(a==="pickfolder"){ (async()=>{ if(!hasFolderPicker()){ toast("Your browser can’t pick folders yet"); return; } try{ const h=await window.showDirectoryPicker({mode:"readwrite",id:"rrbackup"}); await idbHandle("put",h); STATE.settings.backupFolder=h.name||"folder"; pSet(); renderSettings(); toast("Backups will save to "+(h.name||"that folder")); }catch(e){} })(); return; }
   if(a==="clearfolder"){ (async()=>{ try{ await idbHandle("del"); }catch(e){} STATE.settings.backupFolder=null; pSet(); renderSettings(); toast("Folder cleared"); })(); return; }
   if(a==="exportcsv"){ const rows=[["date","session","exercise","set","weight","band","reps","done","rpe"]]; STATE.workouts.filter(w=>!w.ref).forEach(w=>{ const dt=new Date(w.date).toISOString().slice(0,10); (w.exercises||[]).forEach(e=>{ (e.sets||[]).forEach((s,i)=>{ const bnd=s.band?(bandById(e.bandKind,s.band)||{}).name||"":""; rows.push([dt,w.focusName||w.focus||"",e.name,i+1,s.w||"",bnd,s.reps||"",s.done?"yes":"no",e.rpe||""]); }); });
