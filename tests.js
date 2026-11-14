@@ -565,6 +565,34 @@ await (async()=>{
   h=harness({offline:true}); h.store.set("./index.html",new h.Resp("APP")); r=await timed(h.fire("u"));
   T("sw: offline and uncached falls back to the app page", r.body==="APP", r.body);
 })();
+// --- v47 storage durability (queue 2026-11-14 item 2) ---
+await (async()=>{
+  const savedStorage=navigator.storage, savedPersisted=UI.persisted, savedTab=STATE.tab;
+  T("persist: ensurePersist exists", typeof ensurePersist==="function");
+  if(typeof ensurePersist==="function"){ let asked=0;
+  navigator.storage={ persisted:async()=>false, persist:async()=>{ asked++; return true; } };
+  await ensurePersist(); T("persist: asks the browser when not yet protected", asked===1&&UI.persisted===true, asked+" / "+UI.persisted);
+  asked=0; navigator.storage={ persisted:async()=>true, persist:async()=>{ asked++; return true; } };
+  await ensurePersist(); T("persist: doesn't ask again once protected", asked===0&&UI.persisted===true);
+  navigator.storage={ persisted:async()=>false, persist:async()=>false };
+  await ensurePersist(); T("persist: records a refusal", UI.persisted===false);
+  navigator.storage=undefined; await ensurePersist(); T("persist: no storage API -> unknown, no crash", UI.persisted===null);
+  STATE.tab="set";
+  UI.persisted=true; renderSettings(); T("persist: Setup shows Protected", global.viewHTML.includes(">Protected</b>"));
+  UI.persisted=false; renderSettings(); T("persist: Setup warns when not protected", global.viewHTML.includes(">Not protected</b>")); }
+  T("data text: stale hosting notes removed", !__html.includes("won’t persist between opens")&&!__html.includes("ask and I’ll set that up"));
+  // the Today nudge sends the backup off the phone where the share sheet takes files
+  const savedTs=STATE.settings.lastBackupTs, savedCan=navigator.canShare, savedShare=navigator.share, savedWk=STATE.workouts, savedCur2=STATE.current;
+  STATE.workouts=[1,2,3,4].map(i=>({id:"bk"+i,date:Date.now()-i*86400000,focus:"push",focusName:"Push",exercises:[],conditioning:[],groups:[]}));
+  STATE.settings.lastBackupTs=0; STATE.tab="today"; STATE.current=null;
+  navigator.canShare=()=>true; navigator.share=async()=>{};
+  renderToday(); T("backup nudge: share sheet (Send to Drive) on a phone", unbackedCount()>=4&&global.viewHTML.includes('data-action="sharebk">Send to Drive'), unbackedCount());
+  delete navigator.canShare; delete navigator.share;
+  renderToday(); T("backup nudge: falls back to a download without share", global.viewHTML.includes('data-action="export">Back up now'));
+  if(savedCan) navigator.canShare=savedCan; if(savedShare) navigator.share=savedShare;
+  STATE.workouts=savedWk; STATE.current=savedCur2;
+  STATE.settings.lastBackupTs=savedTs; navigator.storage=savedStorage; UI.persisted=savedPersisted; STATE.tab=savedTab;
+})();
 // --- v47 phone layout (queue 2026-11-14 items 1, 9, 10, 11, 12) ---
 { const savedCur=STATE.current, savedGoal=STATE.settings.goal, savedOpen=new Set(UI.moreOpen), savedRd=UI.rdOpen;
   STATE.tab="today"; STATE.settings.goal="weight";

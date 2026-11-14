@@ -2,12 +2,25 @@ MISTAKE LOG — self-check file, not for human reading. Newest first.
 Standing rule: before any build/code change, grep this file (tags below) as a
 visible tool call. Grep again before shipping. No visible tool call = not done.
 
-TAGS (newest first): verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
+TAGS (newest first): claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
 core-day-heuristic > threshold-drift-after-input-change > two-formulas-diverge >
 n1-extrapolation > used-approx-not-authoritative-field > global-const-half-wired >
 built-not-tested-on-real-data > cap-extrapolated-no-data > wrong-role-in-formula >
 silent-reject-no-retry > rank-not-guarantee > guarantee-undone-downstream >
 soft-weight-not-a-ceiling > hard-cap-fallback-fires-always > misdiagnosed-twice
+
+---
+TAG: claimed-missing-feature
+IF: about to tell the user the app LACKS a feature, or to queue "add X"
+WHAT: 2026-11-14 review said "add a one-tap backup via the Web Share API (share sheet → Save
+     to Drive)". It already existed: shareBackup(), the "Send to Drive" button and the
+     "Send to Drive" auto-backup option. I had grepped for storage.persist and
+     showDirectoryPicker only — never for navigator.share / "Drive". The user approved and
+     queued work that was already built.
+WHY: searched for the specific API I had in mind, not for the user-facing capability
+RESULT: a wrong item in an approved queue; corrected mid-build, told the user
+FIX: before saying "missing", grep by the CAPABILITY (share, Drive, backup, export) and read
+     the Setup screen text, not just one API name. Same root as partial-grep-full-count.
 
 ---
 TAG: verified-at-wrong-settings

@@ -1068,7 +1068,16 @@ async function boot(){
   const tab=await loadKey("gym_tab"); if(tab&&["today","log","prog","gear","set"].includes(tab)) STATE.tab=tab;
   reconcileMode();
   render();
+  ensurePersist();
 }
+// Ask the browser to keep this app's storage permanently. Without it, Chrome may clear
+// localStorage when the phone runs low on space — and on GitHub Pages localStorage is the
+// ONLY copy of the training log (window.storage exists only inside Claude). Chrome grants
+// it silently for an installed app; there is no prompt. The result shows in Setup → Data.
+async function ensurePersist(){
+  try{ if(!(navigator.storage&&navigator.storage.persist)){ UI.persisted=null; return; }
+    let p=await navigator.storage.persisted(); if(!p) p=await navigator.storage.persist();
+    UI.persisted=!!p; if(STATE.tab==="set") renderSettings(); }catch(e){ UI.persisted=null; } }
 
 /* ---------------- Helpers ---------------- */
 function ownedCaps(){ const s=new Set(); STATE.equipment.filter(e=>e.on).forEach(e=>(e.caps||[]).forEach(c=>s.add(c))); return s; }
@@ -2480,7 +2489,10 @@ function renderToday(){
     html+=`<div class="panel backup-nudge" style="border-color:var(--line2)"><div><b style="color:var(--ink)">Last 7 days</b><small>${wk.length} session${wk.length===1?"":"s"}${vol?` · ${vol.toLocaleString()} lb moved`:""}${cmin?` · ${cmin} min cardio`:""}${prc?` · 🏆 ${prc} PR${prc>1?"s":""}`:""}${top?` · most: ${esc(top)}`:""}</small></div><button class="btn ghost sm" data-action="recapdone">✕</button></div>`; } } }
   if(feat("deload")){ const lh=lastHardSession(); if(lh) html+=`<div class="panel backup-nudge" style="border-color:#5a4a36"><div><b style="color:var(--mid)">Yesterday was hard</b><small>${esc(lh.focusName||"That session")} was a hard one. Keep today easy \u2014 ${zTxt(2)} \u2014 unless you feel genuinely fresh.</small></div></div>`; }
   if(feat("deload")){ const dl=deloadCheck(); if(dl) html+=`<div class="panel backup-nudge" style="border-color:#5a4a36"><div><b style="color:var(--mid)">Deload hint</b><small>${esc(dl)}</small></div></div>`; }
-  if(ub>=4) html+=`<div class="panel backup-nudge"><div><b>Back up your training</b><small>${ub} session${ub===1?"":"s"} logged since your last backup. One tap saves a file you can keep in Drive — don’t risk losing your log to a cleared cache.</small></div><button class="btn primary sm" data-action="export">Back up now</button></div>`;
+  // Was data-action="export", which on a phone only downloads into the phone's own
+  // Downloads folder — the copy never leaves the device. Where the share sheet can take a
+  // file (Android Chrome), send it there (pick Google Drive); otherwise download as before.
+  if(ub>=4){ const sh=canShareFiles(); html+=`<div class="panel backup-nudge"><div><b>Back up your training</b><small>${ub} session${ub===1?"":"s"} logged since your last backup. ${sh?"One tap sends a copy to Google Drive":"One tap saves a file you can keep in Drive"} — don’t risk losing your log to a cleared cache.</small></div><button class="btn primary sm" data-action="${sh?"sharebk":"export"}">${sh?"Send to Drive":"Back up now"}</button></div>`; }
   // Recovery readiness is built here but placed BELOW "Today's session": as the first panel
   // it filled the whole first phone screen and pushed Build workout below the fold. It now
   // shows a one-line summary (the muscles under 75%, and any manual overrides) and expands
@@ -2968,13 +2980,13 @@ function renderSettings(){
         return `<div class="planrow"><span class="pd">${d}</span>${sel("am")}${sel("pm")}</div>`; }).join("")+`<div class="hint" style="margin-top:4px">Two slots a day — morning cardio, afternoon lift. The Train tab pre-selects whichever fits the time of day.</div>`; }
     html+=accSection("features","Features",Object.keys(STATE.settings.feat).filter(k=>feat(k)).length+" on",fb,`<div class="hint" style="margin-bottom:8px">Flip any of these on or off — they're all optional.</div>`); }
   html+=libEntryPanel();
-  html+=`<div class="panel"><div class="eyebrow">Data</div><div class="hint" style="margin:8px 0 12px">Stored on this device${hasStore?"":" — note: a downloaded copy won’t persist between opens"}.</div>
+  html+=`<div class="panel"><div class="eyebrow">Data</div><div class="hint" style="margin:8px 0 12px">Stored on this device. ${UI.persisted===true?`<b style="color:var(--ready)">Protected</b> — the browser won’t clear it to free up space.`:UI.persisted===false?`<b style="color:var(--amber)">Not protected</b> — the browser may clear it when the phone is low on space. Install the app (⋮ → Add to Home screen) and keep backups.`:`Keep backups — this browser doesn’t say whether it keeps app data permanently.`}</div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-action="sync">Sync / transfer ↔ device</button><button class="btn sm" data-action="export">Save backup file</button>${(canShareFiles()||hasFolderPicker())?`<button class="btn sm" data-action="sharebk">Send to Drive</button>`:""}<button class="btn sm" data-action="exportcsv">Export CSV</button><button class="btn sm" data-action="importfile">Import backup file</button></div>
     <div class="hint" style="margin-top:8px">${s.lastBackupTs?`Last backup: ${new Date(s.lastBackupTs).toLocaleDateString(undefined,{month:"short",day:"numeric"})} · ${unbackedCount()} session${unbackedCount()===1?"":"s"} since.`:"No backup saved yet — save one now to be safe."} <b>CSV</b> exports every set for Sheets or any other app.</div>
     <div class="frow" style="margin-top:10px"><label>Auto-backup on finish<small>${canShareFiles()?"“Send to Drive” opens the share sheet when you finish — tap Drive and it’s saved.":"Writes a backup file automatically when you finish a workout."}</small></label>
       <select class="in" data-set="autoBackup" style="width:130px">${[["off","Off"],["download","Download"],["share","Send to Drive"]].map(([v,l])=>`<option value="${v}" ${(s.autoBackup||"off")===v?"selected":""}>${l}</option>`).join("")}</select></div>
     ${hasFolderPicker()?`<div class="frow"><label>Backup folder<small>${s.backupFolder?`Saving into <b style="color:var(--ink)">${esc(s.backupFolder)}</b> — auto-backup writes here silently.`:"Pick a folder once (e.g. your Google Drive folder) and backups save straight into it."}</small></label><span class="row" style="gap:6px"><button class="btn sm" data-action="pickfolder">${s.backupFolder?"Change":"Choose folder…"}</button>${s.backupFolder?`<button class="btn ghost sm" data-action="clearfolder">Clear</button>`:""}</span></div>`:`<div class="hint" style="margin-top:6px;color:var(--faint)">Choosing a permanent backup folder isn’t supported by this browser yet — the app will offer it automatically once Chrome adds it on Android.</div>`}
-    <div class="hint" style="margin-top:8px">Your training lives on <b>this device only</b> — there is no cloud account behind it. Losing the phone without a backup loses the log. “Save backup file” writes a <b>.json</b> you can drop in Google Drive; “Import backup file” reads it back on any device. (Live auto-sync to Drive needs the app hosted on its own page — ask and I’ll set that up.)</div></div>
+    <div class="hint" style="margin-top:8px">Your training lives on <b>this device only</b> — there is no cloud account behind it. Losing the phone without a backup loses the log. “Send to Drive” opens the share sheet — tap Google Drive and the backup is off the phone. “Save backup file” keeps a <b>.json</b> on this device only. “Import backup file” reads either back on any device. Setting Auto-backup to “Send to Drive” does this every time you finish.</div></div>
     <div class="panel" style="text-align:center"><div class="hint">Rack &amp; Roll · built for the high-desert garage. Not medical advice — train within your limits.</div>
       <div class="row" style="gap:10px;justify-content:center;align-items:center;margin-top:8px"><span class="mono" style="font-size:11px;color:var(--faint)">build ${BUILD}</span><button class="btn ghost sm" data-action="reloadapp">Reload latest</button></div></div>`;
   { const dzBody=`<div class="hint" style="margin-bottom:10px">Erases <b style="color:var(--ink)">everything on this device</b>: all workouts, PRs, templates, gear setup, settings, bodyweight log, and the backup-folder link. There is no undo. Restore is only possible from a backup file.</div>
