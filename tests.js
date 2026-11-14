@@ -537,6 +537,39 @@ await (async()=>{ const savedCur=STATE.current, savedKA=STATE.settings.keepAwake
 { const lp=ob("lm_press");
   T("lm_press: half-kneeling name", !!lp&&lp.name==="Half-kneeling landmine press", lp&&lp.name);
   T("lm_press: cue and guide say kneeling", /knee/i.test(lp.cue)&&/kneel/i.test(GUIDES.lm_press||""), lp.cue); }
+// --- v47 phone layout (queue 2026-11-14 items 1, 9, 10, 11, 12) ---
+{ const savedCur=STATE.current, savedGoal=STATE.settings.goal, savedOpen=new Set(UI.moreOpen), savedRd=UI.rdOpen;
+  STATE.tab="today"; STATE.settings.goal="weight";
+  STATE.current=generate("push",45,"circuit"); STATE.current.startedAt=Date.now(); UI.moreOpen.clear(); UI.rdOpen=false;
+  renderToday(); let h=global.viewHTML;
+  // 1: action row wraps; Clear (discard) is not on screen until ••• is opened, and asks first
+  T("layout: workout action row wraps", /class="row wo-actions"[^>]*flex-wrap:wrap/.test(h));
+  T("layout: Clear hidden until ••• is opened", !h.includes('data-action="discard"'));
+  UI.moreOpen.add("woactions"); renderToday(); h=global.viewHTML;
+  T("layout: Clear appears in the ••• menu", h.includes('data-action="discard"'));
+  T("layout: Clear asks before throwing the workout away", /if\(a==="discard"\)\{ if\(!confirm\(/.test(__html));
+  // 9: Today's session comes before the readiness panel, which is collapsed by default
+  T("layout: Today's session is above Recovery readiness", h.indexOf("Today’s session")>=0&&h.indexOf("Today’s session")<h.indexOf("Recovery readiness"));
+  T("layout: readiness collapsed by default (no grid)", !h.includes('class="stack-grid"'));
+  UI.rdOpen=true; renderToday(); T("layout: readiness grid shows when opened", global.viewHTML.includes('class="stack-grid"')); UI.rdOpen=false;
+  // 10: History / Pin live in ••• (not on the card until it is opened); Swap stays visible
+  renderToday(); h=global.viewHTML; const ex0=STATE.current.exercises[0];
+  T("layout: Swap stays on the card", h.includes('data-action="swap"'));
+  T("layout: History and Pin moved into •••", !h.includes('data-action="exhist" data-id="'+ex0.id+'"')&&!h.includes('data-action="pin" data-id="'+ex0.id+'"'));
+  UI.moreOpen.add(ex0.id); renderToday();
+  T("layout: History and Pin appear in the card's •••", global.viewHTML.includes('data-action="exhist" data-id="'+ex0.id+'"')&&global.viewHTML.includes('data-action="pin" data-id="'+ex0.id+'"'));
+  // 11: a straight set's header shows the same rest as its timer (was hardcoded "rest 2:00")
+  const sg=STATE.current.groups.find(g=>g.type==="straight");
+  if(sg){ const le=STATE.current.exercises.find(e=>e.id===sg.items[0]);
+    T("layout: straight-set header rest = timer rest", global.viewHTML.includes("rest "+fmt(restFor(le))+"</span>"), fmt(restFor(le))); }
+  else T("layout: push session has a straight set to check", false, JSON.stringify(STATE.current.groups.map(g=>g.type)));
+  T("layout: no hardcoded 'rest 2:00' left", !/"rest 2:00"/.test(__html));
+  // 12: the style switch is hidden when the goal decides the style, shown when it doesn't
+  STATE.current=null; renderToday();
+  T("layout: style switch hidden for a circuit goal", !global.viewHTML.includes('id="modeSeg"')&&global.viewHTML.includes("set by your goal"));
+  STATE.settings.goal="general"; renderToday();
+  T("layout: style switch shown when the goal doesn't decide", global.viewHTML.includes('id="modeSeg"'));
+  STATE.current=savedCur; STATE.settings.goal=savedGoal; UI.moreOpen=savedOpen; UI.rdOpen=savedRd; }
 STATE.settings.goal="general";
 ["today","log","prog","gear","set"].forEach(t=>{STATE.tab=t;try{render();}catch(e){T("tab "+t,false,e.message);}});
 console.log("\n"+pass+" passed · "+fail+" failed"+(fail?"  ← DO NOT SHIP":"  — clear to ship"));
