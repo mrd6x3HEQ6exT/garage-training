@@ -4,6 +4,7 @@
    Every build must pass this before upload. Add checks; never delete them. */
 const fs=require("fs");
 const html=fs.readFileSync(__dirname+"/index.html","utf8"); global.__html=html;
+global.__sw=fs.readFileSync(__dirname+"/sw.js","utf8"); global.__vm=require("vm"); // service-worker tests
 // `i` flag: silences CodeQL js/bad-tag-filter. This is a local build tool extracting the
 // app's own <script> block for testing, not a sanitizer on untrusted input — but the `i`
 // flag is free (index.html only uses lowercase tags) and removes the false positive.
@@ -537,6 +538,33 @@ await (async()=>{ const savedCur=STATE.current, savedKA=STATE.settings.keepAwake
 { const lp=ob("lm_press");
   T("lm_press: half-kneeling name", !!lp&&lp.name==="Half-kneeling landmine press", lp&&lp.name);
   T("lm_press: cue and guide say kneeling", /knee/i.test(lp.cue)&&/kneel/i.test(GUIDES.lm_press||""), lp.cue); }
+// --- v47 service worker: never wait long on a weak signal (queue 2026-11-14 item 3) ---
+// sw.js runs in its own context with a mocked network (delay / offline) and cache.
+await (async()=>{
+  const harness=(net)=>{ const store=new Map(), listeners={}, pending=[];
+    class Resp{ constructor(body,init){ this.body=body; this.status=(init&&init.status!=null)?init.status:200; this.ok=this.status>=200&&this.status<300; } clone(){ return new Resp(this.body,{status:this.status}); } static error(){ return new Resp("ERROR",{status:0}); } }
+    const key=r=>typeof r==="string"?r:r.url;
+    const cache={ put:(r,v)=>{ store.set(key(r),v); return Promise.resolve(); }, match:r=>Promise.resolve(store.get(key(r))), addAll:()=>Promise.resolve() };
+    const ctx=global.__vm.createContext({ self:{ addEventListener:(t,fn)=>{ listeners[t]=fn; }, skipWaiting:()=>{}, clients:{ claim:()=>{} } },
+      caches:{ open:()=>Promise.resolve(cache), match:r=>cache.match(r), keys:()=>Promise.resolve([]), delete:()=>Promise.resolve(true) },
+      fetch:r=>new Promise((res,rej)=>setTimeout(()=>net.offline?rej(new TypeError("offline")):res(new Resp("NET")),net.delay||0)),
+      Response:Resp, setTimeout, Promise });
+    global.__vm.runInContext(global.__sw,ctx);
+    const fire=url=>{ let p=null; listeners.fetch({ request:{method:"GET",url}, respondWith:x=>{p=x;}, waitUntil:x=>pending.push(x) }); return p; };
+    return {store,fire,pending,Resp}; };
+  const timed=async p=>{ const t0=Date.now(); const r=await p; return {body:r&&r.body,ms:Date.now()-t0}; };
+  let h=harness({delay:0}); h.store.set("u",new h.Resp("CACHED"));
+  let r=await timed(h.fire("u")); T("sw: good signal serves the fresh copy", r.body==="NET", r.body);
+  h=harness({delay:3000}); h.store.set("u",new h.Resp("CACHED"));
+  r=await timed(h.fire("u")); T("sw: weak signal serves the cached copy without waiting", r.body==="CACHED"&&r.ms<2500, r.body+" after "+r.ms+" ms");
+  await Promise.all(h.pending); await new Promise(res=>setTimeout(res,20));
+  T("sw: the slow download still refreshes the cache in the background", h.store.get("u").body==="NET", h.store.get("u").body);
+  h=harness({offline:true}); h.store.set("u",new h.Resp("CACHED"));
+  r=await timed(h.fire("u")); T("sw: offline serves the cached copy", r.body==="CACHED", r.body);
+  h=harness({delay:300}); r=await timed(h.fire("u")); T("sw: nothing cached yet waits for the network", r.body==="NET"&&r.ms>=250, r.body+" after "+r.ms+" ms");
+  h=harness({offline:true}); h.store.set("./index.html",new h.Resp("APP")); r=await timed(h.fire("u"));
+  T("sw: offline and uncached falls back to the app page", r.body==="APP", r.body);
+})();
 // --- v47 phone layout (queue 2026-11-14 items 1, 9, 10, 11, 12) ---
 { const savedCur=STATE.current, savedGoal=STATE.settings.goal, savedOpen=new Set(UI.moreOpen), savedRd=UI.rdOpen;
   STATE.tab="today"; STATE.settings.goal="weight";
