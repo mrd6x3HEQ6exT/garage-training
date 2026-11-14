@@ -565,6 +565,25 @@ await (async()=>{
   h=harness({offline:true}); h.store.set("./index.html",new h.Resp("APP")); r=await timed(h.fire("u"));
   T("sw: offline and uncached falls back to the app page", r.body==="APP", r.body);
 })();
+// --- v47 suggested start weight for a never-logged exercise (queue 2026-11-14 item 8) ---
+{ const savedWk=STATE.workouts, savedGoal=STATE.settings.goal; STATE.settings.goal="weight";
+  const sess=(ex)=>({id:"s"+Math.random(),date:Date.now()-2*864e5,focus:"pull",focusName:"Pull",exercises:[ex],conditioning:[],groups:[]});
+  const logged=(id,w,r)=>({id,sets:[1,2,3].map(()=>({w:String(w),reps:String(r),done:true}))});
+  T("start: suggestStart exists", typeof suggestStart==="function");
+  STATE.workouts=[sess(logged("bb_row",135,8))];
+  const pr=buildLoggable(ob("bb_pause_row"));
+  T("start: never-logged row gets a weight from your barbell row", !!pr.startHint&&pr.startHint.from==="bb_row"&&+pr.sets[0].w>0&&pr.sets[0].suggested===true, JSON.stringify(pr.startHint)+" w="+pr.sets[0].w);
+  T("start: aims lighter than your row (new movement)", +pr.sets[0].w>0&&+pr.sets[0].w<135, pr.sets[0].w);
+  STATE.workouts=[sess(logged("bb_push_press",135,8))];
+  const op=buildLoggable(ob("bb_ohp"));
+  T("start: a stronger variant (push press, leg drive) is not used for a strict press", !op.startHint&&op.sets[0].w==="", JSON.stringify(op.startHint));
+  STATE.workouts=[sess(logged("inverted_row",25,10))];
+  const iv=buildLoggable(ob("bb_pause_row"));
+  T("start: added load (vest on an inverted row) is not used", !iv.startHint&&iv.sets[0].w==="", JSON.stringify(iv.startHint));
+  STATE.workouts=[];
+  const none=buildLoggable(ob("bb_pause_row"));
+  T("start: nothing similar logged -> stays blank", !none.startHint&&none.sets[0].w==="");
+  STATE.workouts=savedWk; STATE.settings.goal=savedGoal; }
 // --- v47 triceps presses and low-back isolation are reachable (queue 2026-11-14 item 7),
 // and the caps still hold at every duration (removed-option-backfill-unchecked) ---
 { const savedWk=STATE.workouts, savedGoal=STATE.settings.goal; STATE.settings.goal="weight";
