@@ -2,12 +2,28 @@ MISTAKE LOG — self-check file, not for human reading. Newest first.
 Standing rule: before any build/code change, grep this file (tags below) as a
 visible tool call. Grep again before shipping. No visible tool call = not done.
 
-TAGS (newest first): claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
+TAGS (newest first): shipped-before-qa > claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
 core-day-heuristic > threshold-drift-after-input-change > two-formulas-diverge >
 n1-extrapolation > used-approx-not-authoritative-field > global-const-half-wired >
 built-not-tested-on-real-data > cap-extrapolated-no-data > wrong-role-in-formula >
 silent-reject-no-retry > rank-not-guarantee > guarantee-undone-downstream >
 soft-weight-not-a-ceiling > hard-cap-fallback-fires-always > misdiagnosed-twice
+
+---
+TAG: shipped-before-qa
+IF: about to push logic that changes the user's planned weights or writes their data
+WHAT: v47 shipped the one-day worn-muscle cut to the live app; the independent QA ran
+     after, and found 4 weight bugs already on the phone: restore needed the EXACT cut
+     number (lifting 5 lb more made the drop permanent — 135 walked down to 95), cuts to
+     dumbbell/kettlebell sizes the user doesn't own, no rescale after a goal change, and a
+     card saying "try 140" and "10% lighter" at once. My own test even asserted the wrong
+     rule ("a weight you typed yourself is kept" for one between the cut and normal).
+WHY: tested only the happy path (log exactly the cut weight); treated the independent-QA
+     rule as being for backup tools only
+RESULT: fixed in v48, but the user ran v47 in the meantime
+FIX: run the independent QA (fresh reviewers given the code) BEFORE pushing anything that
+     changes planned weights or writes user data. For any "return to normal" rule, test the
+     neighbours of the happy path: a bit more, a bit less, other implements, a goal change.
 
 ---
 TAG: claimed-missing-feature

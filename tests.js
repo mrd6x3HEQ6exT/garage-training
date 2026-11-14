@@ -565,6 +565,109 @@ await (async()=>{
   h=harness({offline:true}); h.store.set("./index.html",new h.Resp("APP")); r=await timed(h.fire("u"));
   T("sw: offline and uncached falls back to the app page", r.body==="APP", r.body);
 })();
+// --- v48 independent-QA regressions: one check per finding (2026-11-14) ---
+{ const savedS=JSON.parse(JSON.stringify(STATE.settings)), savedW=STATE.workouts, savedT=JSON.parse(JSON.stringify(STATE.templates||[])), savedC=STATE.current, savedRd=readiness, savedTab=STATE.tab;
+  const all=v=>{ const o={}; MUSCLE_ORDER.forEach(m=>o[m]=v); return o; };
+  const sess=(ex,d)=>({id:"q"+Math.random(),date:Date.now()-(d||2)*864e5,focus:"push",focusName:"Push",exercises:[ex],conditioning:[],groups:[]});
+  const L=(id,w,r,n,extra)=>({id,sets:Array.from({length:n||3},()=>Object.assign({w:String(w),reps:String(r),done:true},extra||{}))});
+  const safe=f=>{ try{ return f(); }catch(e){ return "THREW "+e.message; } };
+  STATE.settings.goal="general";
+  // QA-A 1+2: malformed / HTML custom exercises arriving in a backup are dropped, never crash
+  STATE.settings.customExercises=[];
+  safe(()=>importData(JSON.stringify({settings:{customExercises:[
+    {id:"cx_rs",name:"Req string",pattern:"arms",role:"isolation",primary:["biceps"],requires:"dumbbells"},
+    {id:"cx_obj",name:{a:1},pattern:"arms",role:"isolation",primary:["biceps"]},
+    {id:"cx_np",name:"No primary",pattern:"arms",role:"isolation"},
+    {id:"cx_xss",name:"Xss move",pattern:"arms",role:"isolation",primary:["<img src=x onerror=alert(1)>"]},
+    {id:"cx_ok",name:"Fine curl",pattern:"arms",role:"isolation",primary:["biceps"],requires:["dumbbells"]}]}})));
+  T("QA: malformed custom exercises from a backup are dropped", !exById("cx_rs")&&!exById("cx_obj")&&!exById("cx_np")&&!exById("cx_xss")&&!!exById("cx_ok"), (STATE.settings.customExercises||[]).map(x=>x.id).join(","));
+  STATE.tab="set"; const r1=safe(()=>{ renderSettings(); return global.viewHTML; });
+  T("QA: Setup and the coach brief still render after that restore", typeof r1==="string"&&!/^THREW/.test(r1)&&!/^THREW/.test(String(safe(()=>coachBrief().length))), String(r1).slice(0,80));
+  T("QA: no raw HTML from a muscle name reaches the page", !String(r1).includes("<img src=x"));
+  // QA-A 4: inherited object names are not settings, goals, foci or exercises
+  const pp=safe(()=>coachPlan({v:1,actions:[{do:"setting",key:"constructor",value:1},{do:"setting",key:"__proto__",value:1},{do:"setting",key:"goal",value:"constructor"},
+    {do:"plan",day:"Mon",am:"constructor",pm:"toString"},{do:"ban",ids:["toString","__proto__","hasOwnProperty"]},{do:"workout",focus:"push",groups:[["toString"],["__proto__"]]}]}));
+  T("QA: 'constructor'/'__proto__'/'toString' are rejected, not crashed on or saved", typeof pp==="object"&&pp.changes.length===0&&pp.skipped.length>=5, typeof pp==="object"?pp.changes.map(c=>c.desc).join(" | "):pp);
+  // QA-A 3: one failing change rolls everything back
+  const p3=coachPlan({v:1,actions:[{do:"ban",ids:["lat_raise"]}]}); p3.changes.push({kind:"x",desc:"boom",apply:()=>{ throw new Error("boom"); }});
+  const was=(STATE.settings.blocked||[]).includes("lat_raise"); const r3=safe(()=>coachApply(p3));
+  T("QA: a failing Apply changes nothing (all or nothing)", (STATE.settings.blocked||[]).includes("lat_raise")===was&&!(r3&&r3.ok), JSON.stringify(r3));
+  // QA-A 5: removing a custom exercise in the same reply as a workout that uses it
+  coachApply(coachPlan({v:1,actions:[{do:"custom_exercise",id:"cx_curlz",name:"Zottman curl",pattern:"arms",role:"isolation",primary:["biceps"],requires:["dumbbells"]}]}));
+  STATE.current=null;
+  const p5=coachPlan({v:1,actions:[{do:"workout",focus:"pull",groups:[["cx_curlz"],["bb_row"]]},{do:"remove_custom",id:"cx_curlz"}]});
+  const shown=(p5.changes.find(c=>c.kind==="workout")||{desc:""}).desc; coachApply(p5);
+  T("QA: preview and Apply agree when the reply removes a custom exercise it also uses", /1 exercise,/.test(shown)&&STATE.current&&STATE.current.exercises.length===1&&STATE.current.groups.every(g=>g.items.every(id=>STATE.current.exercises.some(e=>e.id===id))), shown);
+  // QA-A 6: an update and a workout in one reply are checked against the NEW definition
+  coachApply(coachPlan({v:1,actions:[{do:"custom_exercise",id:"cx_curly",name:"Old curl",pattern:"arms",role:"isolation",primary:["biceps"],requires:["dumbbells"]}]}));
+  const lmEq=STATE.equipment.find(x=>(x.caps||[]).includes("landmine")); const lmWas=lmEq&&lmEq.on; if(lmEq) lmEq.on=false;
+  const offCap=[...knownCaps()].find(c=>!ownedCaps().has(c)); STATE.current=null;
+  if(offCap){ const p6=coachPlan({v:1,actions:[{do:"custom_exercise",id:"cx_curly",name:"New curl",pattern:"arms",role:"isolation",primary:["biceps"],requires:[offCap]},{do:"workout",focus:"pull",groups:[["cx_curly"],["bb_row"]]},{do:"ban",ids:["cx_curly"]}]});
+    T("QA: same-reply update is gear-checked with the new definition", p6.skipped.some(x=>/no gear switched on for New curl/.test(x))&&p6.changes.some(c=>c.desc==="Ban: New curl"), p6.skipped.join(" | ")+" || "+p6.changes.map(c=>c.desc).join(" | ")); }
+  else T("QA: a switched-off capability exists to test with", false);
+  if(lmEq) lmEq.on=lmWas;
+  // QA-A 7: logged cardio rounds count as logged work — Claude's workout is saved, not loaded
+  STATE.current={id:"wq",date:Date.now(),focus:"bike",focusName:"Bike",startedAt:Date.now(),exercises:[],conditioning:[{id:"c1",name:"Intervals",proto:"8 × 40s / 80s",sets:[{done:true},{done:false}]}],groups:[],note:""};
+  const p7=coachPlan({v:1,actions:[{do:"workout",focus:"push",groups:[["bb_bench"]]}]}); coachApply(p7);
+  T("QA: a workout with logged cardio is never replaced", STATE.current.id==="wq"&&/saved, not loaded/.test(p7.changes[0].desc), p7.changes[0]&&p7.changes[0].desc);
+  // QA-A 8: removing a custom exercise clears pins/preferences/templates but keeps history volume
+  coachApply(coachPlan({v:1,actions:[{do:"custom_exercise",id:"cx_hammer",name:"Fat hammer",pattern:"arms",role:"isolation",primary:["biceps"],requires:["dumbbells"]}]}));
+  STATE.settings.pinned=(STATE.settings.pinned||[]).concat(["cx_hammer"]); STATE.settings.recWeights=Object.assign({},STATE.settings.recWeights,{cx_hammer:1});
+  STATE.templates=[{id:"tq",name:"Q",focus:"pull",items:["cx_hammer","bb_row"],groups:[{type:"superset",items:["cx_hammer","bb_row"]}],conds:[]}];
+  STATE.workouts=[sess(L("cx_hammer",30,10,3),1)];
+  const v8=weeklyVolume(28).biceps||0; coachApply(coachPlan({v:1,actions:[{do:"remove_custom",id:"cx_hammer"}]}));
+  T("QA: remove_custom clears pins, preferences and saved workouts", !(STATE.settings.pinned||[]).includes("cx_hammer")&&!(STATE.settings.recWeights||{}).cx_hammer&&STATE.templates[0].items.join()==="bb_row");
+  T("QA: remove_custom keeps logged volume (history still resolves)", (weeklyVolume(28).biceps||0)===v8&&v8>0, v8+" -> "+(weeklyVolume(28).biceps||0));
+  // QA-A 9: pin / prefer on a custom exercise is refused (the generator never picks customs)
+  const p9=coachPlan({v:1,actions:[{do:"pin",ids:["cx_curly"]},{do:"prefer",ids:["cx_curly"]}]});
+  T("QA: pin/prefer on a custom exercise is refused with a reason", p9.changes.length===0&&p9.skipped.some(x=>/custom exercises are only used/.test(x)), p9.skipped.join(" | "));
+  // QA-A 11: loaded workout shows Claude's name; ids de-duplicated; custom list capped
+  STATE.current=null; coachApply(coachPlan({v:1,actions:[{do:"workout",name:"Heavy Day Zeta",focus:"push",groups:[["bb_bench"]]}]}));
+  T("QA: a loaded Claude workout shows its name", STATE.current&&STATE.current.focusName==="Heavy Day Zeta", STATE.current&&STATE.current.focusName);
+  const p11=coachPlan({v:1,actions:[{do:"prefer",ids:Array(5000).fill("bb_bench")}]});
+  T("QA: repeated ids are de-duplicated", p11.changes.length===1&&(p11.changes[0].desc.match(/bench/gi)||[]).length===1, p11.changes[0]&&p11.changes[0].desc.slice(0,80));
+  const many=Array.from({length:500},(_,i)=>({id:"cx_bulk_"+i,name:"Bulk "+i,pattern:"arms",role:"isolation",primary:["biceps"],requires:[]}));
+  const t0=Date.now(); importData(JSON.stringify({settings:{customExercises:many}}));
+  T("QA: a huge custom list is capped and merges quickly", (STATE.settings.customExercises||[]).length<=200&&Date.now()-t0<1500, (STATE.settings.customExercises||[]).length+" in "+(Date.now()-t0)+" ms");
+  STATE.settings.customExercises=[]; mergeCustomExercises();
+  // QA-B 1: lifting more than the cut weight never makes the drop permanent
+  STATE.workouts=[sess(L("bb_bench",135,10,3),20)];
+  for(let i=0;i<6;i++){ readiness=()=>{ const o=all(1); o.chest=0.2; return o; }; const l=buildLoggable(ob("bb_bench"));
+    const did=String(+l.sets[0].w+5); STATE.workouts.unshift(sess({...l,sets:l.sets.filter(s=>!s.drop).map(s=>({...s,w:did,reps:"10",done:true}))},19-i)); }
+  readiness=()=>all(1);
+  T("QA: lifting 5 lb over the cut, six worn days in a row, still returns to normal", buildLoggable(ob("bb_bench")).sets[0].w==="135", buildLoggable(ob("bb_bench")).sets[0].w);
+  // QA-B 2: the cut lands on a dumbbell you own
+  STATE.workouts=[sess(L("db_bench",55,10,3))]; readiness=()=>{ const o=all(1); o.chest=0.2; return o; };
+  const cw=+buildLoggable(ob("db_bench")).sets[0].w; const dl=loadsFor("dumbbells")||[];
+  T("QA: a dumbbell cut lands on a dumbbell you own", dl.includes(cw)&&cw<55, cw+" not in "+dl.join(","));
+  // QA-B 3: after a cut, a goal change still rescales to the new rep range
+  STATE.settings.goal="strong"; STATE.workouts=[sess(Object.assign(L("bb_bench",205,5,3,{cutFrom:"225",cutTo:"205"}),{scheme:"3 × 3–5"}))]; readiness=()=>all(1);
+  STATE.settings.goal="general"; const g3=+buildLoggable(ob("bb_bench")).sets[0].w;
+  T("QA: restore after a cut rescales for a new goal's rep range", g3<225&&g3>=185, g3);
+  // ...but with the SAME rep range, low reps on the lighter day don't drag the normal weight down
+  STATE.workouts=[sess(Object.assign(L("bb_bench",120,7,3,{cutFrom:"135",cutTo:"120"}),{scheme:"3 × 8–12"}))];
+  T("QA: same rep range -> restore to the normal weight, no rescale", buildLoggable(ob("bb_bench")).sets[0].w==="135", buildLoggable(ob("bb_bench")).sets[0].w);
+  // QA-B 4: no "go heavier" on a lighter day, and the earned increase isn't lost
+  STATE.workouts=[sess(L("bb_bench",135,12,3))]; readiness=()=>{ const o=all(1); o.chest=0.2; return o; };
+  const b4=buildLoggable(ob("bb_bench"));
+  T("QA: no '+lb' hint on a cut day", overloadHint(b4)===null, JSON.stringify(overloadHint(b4)));
+  STATE.workouts.unshift(sess({...b4,sets:b4.sets.filter(s=>!s.drop).map(s=>({...s,reps:"12",done:true}))},1)); readiness=()=>all(1);
+  T("QA: the increase earned before a cut day is kept", buildLoggable(ob("bb_bench")).sets[0].w==="140", buildLoggable(ob("bb_bench")).sets[0].w);
+  // QA-B 5: a Lower day keeps its calves (sequential, 60 min, straight sets)
+  STATE.workouts=[]; let noCalf=0; for(let i=0;i<120;i++){ const w=generate("lower",60,"strength"); w.date=Date.now()-(120-i)*864e5; STATE.workouts.unshift(w); if(!w.exercises.some(e=>(ob(e.id)||{}).primary&&ob(e.id).primary.includes("calves"))) noCalf++; }
+  T("QA: 60-min Lower days keep their calves must-have", noCalf===0, noCalf+"/120 missing");
+  // QA-B 6/7/minor: start weights — rounded without a weight list, no cross-implement isolation, 3 sessions, rep typo
+  const dbEq=STATE.equipment.find(x=>(x.caps||[]).includes("dumbbells")&&x.loads); const savedLoads=dbEq&&dbEq.loads;
+  if(dbEq) delete dbEq.loads; STATE.workouts=[sess(L("bb_bench",150,8,3))];
+  const s6=buildLoggable(ob("db_bench")).sets[0].w; if(dbEq) dbEq.loads=savedLoads;
+  T("QA: start weight is rounded when your dumbbells have no weight list", +s6>0&&+s6%5===0, s6);
+  STATE.workouts=[sess(L("oh_ext",50,10,3))];
+  T("QA: no start weight for an isolation from a different implement", buildLoggable(ob("skull")).sets[0].w==="", buildLoggable(ob("skull")).sets[0].w);
+  STATE.workouts=[sess({id:"bb_row",sets:[{w:"135",reps:"8",done:false}]},1),sess(L("bb_row",135,8,3),5)];
+  T("QA: start weight looks past one un-ticked session", +buildLoggable(ob("bb_pause_row")).sets[0].w>0, buildLoggable(ob("bb_pause_row")).sets[0].w);
+  STATE.workouts=[sess(L("bb_bench",185,50,1))];
+  T("QA: a 50-rep typo doesn't produce a start weight", buildLoggable(ob("bb_decl")).sets[0].w==="", buildLoggable(ob("bb_decl")).sets[0].w);
+  readiness=savedRd; STATE.settings=savedS; STATE.workouts=savedW; STATE.templates=savedT; STATE.current=savedC; STATE.tab=savedTab; mergeCustomExercises(); }
 // --- v47 Claude Coach: brief, extract, validate, apply (queue 2026-11-14 item 13) ---
 { T("coach: module exists", typeof coachPlan==="function"&&typeof coachBrief==="function"&&typeof coachExtract==="function");
   if(typeof coachPlan==="function"){
@@ -584,7 +687,7 @@ await (async()=>{
     {do:"rm -rf"},null]});
   T("coach plan: valid actions accepted", p.changes.length===5, p.changes.map(c=>c.desc).join(" | "));
   T("coach plan: bad actions skipped with a reason", p.skipped.length>=7, p.skipped.join(" | "));
-  T("coach plan: can't overwrite a built-in exercise", p.skipped.some(x=>/built-in/.test(x)));
+  T("coach plan: can't overwrite a built-in exercise", p.skipped.some(x=>/Hijack/.test(x))&&!p.changes.some(c=>/Hijack/.test(c.desc))&&exById("bb_bench").name!=="Hijack");
   T("coach plan: nothing changes before Apply", STATE.settings.bikeWork===saved.s.bikeWork&&!(STATE.settings.blocked||[]).includes("front_raise")&&!exById("cx_test_move"));
   const nTpl=(STATE.templates||[]).length;
   coachApply(p);
@@ -678,9 +781,15 @@ await (async()=>{
   const back=buildLoggable(sq);
   T("cut: next plan returns to the normal weight", back.sets[0].w==="160", back.sets[0].w);
   T("cut: no '+lb' hint stacked on the lighter day", overloadHint(back)===null, JSON.stringify(overloadHint(back)));
-  // the person typed their own weight instead of the cut one -> their number is kept
+  // v48 (QA): anything from the cut weight up to the normal weight restores (v47 needed the
+  // exact cut number, so lifting a bit more made the drop permanent)
   STATE.workouts[0].exercises[0].sets.forEach(s=>{ if(!s.drop) s.w="150"; });
-  const own=buildLoggable(sq); T("cut: a weight you typed yourself is kept", own.sets[0].w==="150", own.sets[0].w);
+  T("cut: lifting between the cut and normal weight restores", buildLoggable(sq).sets[0].w==="160", buildLoggable(sq).sets[0].w);
+  // a weight outside that band is the person's own choice and is kept
+  STATE.workouts[0].exercises[0].sets.forEach(s=>{ if(!s.drop) s.w="130"; });
+  T("cut: a lighter weight you chose is kept", buildLoggable(sq).sets[0].w==="130", buildLoggable(sq).sets[0].w);
+  STATE.workouts[0].exercises[0].sets.forEach(s=>{ if(!s.drop) s.w="170"; });
+  T("cut: a heavier weight you chose is kept", buildLoggable(sq).sets[0].w==="170", buildLoggable(sq).sets[0].w);
   // the markers survive "+ add set" and group set-matching, so every set restores
   const w={exercises:[{...cut,id:"bb_squat",sets:cut.sets.filter(s=>!s.drop).slice(0,2)},{id:"x2",sets:[1,2,3,4].map(()=>({w:"10",reps:"10"}))}],groups:[{type:"superset",items:["bb_squat","x2"]}]};
   normalizeGroupSets(w); T("cut: markers copied when sets are added", w.exercises[0].sets.every(s=>s.cutFrom==="160"), JSON.stringify(w.exercises[0].sets.map(s=>s.cutFrom)));
