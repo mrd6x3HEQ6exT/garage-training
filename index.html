@@ -2145,11 +2145,24 @@ function swapCandidates(exData,w){
   // real, deliberate fallback — not a random unrelated muscle), and only an empty list
   // if even that's exhausted.
   const focusMuscles=(FOCI[w.focus]||{}).muscles||[];
-  let cands=EXERCISES.filter(e=>baseFilter(e)&&ruleOK(e)&&focusMuscles.length&&(e.primary||[]).some(m=>focusMuscles.includes(m)));
-  // v46: keep every COACHING.md must-have the session has now (swap a curl for a curl), unless
-  // nothing fits — then offer the rest rather than an empty list.
+  // v47: an exercise that fills one of the focus's must-haves counts as "in focus" even if
+  // its main muscle isn't a focus muscle. Was: Pull's rear-delt/upper-back must-have moves
+  // (face pull, rear fly, band pull-apart — primary "shoulders") were never offered on a Pull
+  // swap, so swapping one rear-delt move fell through to a core exercise.
+  const mhPick=e=>(MUST_HAVES[w.focus]||[]).some(m=>m.pick(e));
+  // v47: swapping the core exercise on a Push/Pull/Lower day offers core (COACHING.md §4: core
+  // is a must-have on strength days). Was: the list came from the day's muscles, so the ab
+  // slot was offered rows / curls / rear-delt moves and the day lost its core work.
+  const coreSlot=w.focus!=="core"&&(base.role==="core"||(base.primary||[]).includes("core"));
+  let cands=coreSlot
+    ? EXERCISES.filter(e=>baseFilter(e)&&ruleOK(e)&&(e.primary||[]).includes("core"))
+    : EXERCISES.filter(e=>baseFilter(e)&&ruleOK(e)&&focusMuscles.length&&((e.primary||[]).some(m=>focusMuscles.includes(m))||mhPick(e)));
+  // v46: keep every COACHING.md must-have the session has now (swap a curl for a curl).
+  // v47: when nothing keeps them ALL (e.g. the squat's circuit partner already uses the one
+  // barbell), offer the options that keep the MOST — was: any option at all, so a squat
+  // could be swapped for a hamstring curl and the day lost its 2nd quad exercise too.
   { const nowDefs=w.exercises.map(x=>exById(x.id)).filter(Boolean); const mh=(MUST_HAVES[w.focus]||[]).filter(m=>m.ok(nowDefs));
-    const keepM=cands.filter(e=>mh.every(m=>m.ok(otherAll.concat([e])))); if(keepM.length) cands=keepM; }
+    if(mh.length&&cands.length){ const kept=e=>mh.filter(m=>m.ok(otherAll.concat([e]))).length; const best=Math.max(...cands.map(kept)); cands=cands.filter(e=>kept(e)===best); } }
   { const fresh=cands.filter(e=>!lastSame.has(e.id)); if(fresh.length) cands=fresh; } // rotation, unless nothing fresh fits
   let fellBackToCore=false;
   if(!cands.length){ cands=EXERCISES.filter(e=>baseFilter(e)&&ruleOK(e)&&(e.primary||[]).includes("core")); fellBackToCore=cands.length>0; }

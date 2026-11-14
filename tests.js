@@ -565,6 +565,22 @@ await (async()=>{
   h=harness({offline:true}); h.store.set("./index.html",new h.Resp("APP")); r=await timed(h.fire("u"));
   T("sw: offline and uncached falls back to the app page", r.body==="APP", r.body);
 })();
+// --- v47 swaps keep the day's must-haves (queue 2026-11-14 item 6) ---
+{ const savedWk=STATE.workouts; STATE.workouts=[];
+  const mkW=(focus,ids)=>({focus,duration:45,exercises:ids.map(id=>buildLoggable(ob(id))),groups:ids.map(id=>({type:"straight",items:[id]}))});
+  let w=mkW("pull",["bb_row","pullup","hammer","rear_fly","cable_crunch"]);
+  // ban the two BACK-primary rear-delt/upper-back moves so only the shoulder-primary ones
+  // (face pull, band pull-apart) can fill the slot — the case v47 and earlier missed
+  const savedBl=STATE.settings.blocked; STATE.settings.blocked=(savedBl||[]).concat(["iyt_raise","bb_bb_shrug"]);
+  let c=swapCandidates({id:"rear_fly"},w);
+  T("swap: Pull rear-delt move swaps to another rear-delt move", c.length>0&&jobsOf(c[0].ex.id).includes("reardelt_upperback"), c.slice(0,3).map(x=>x.ex.id).join(","));
+  STATE.settings.blocked=savedBl;
+  c=swapCandidates({id:"cable_crunch"},w);
+  T("swap: the core exercise on a Pull day swaps to core only", c.length>0&&c.every(x=>(x.ex.primary||[]).includes("core")), c.slice(0,4).map(x=>x.ex.id).join(","));
+  w=mkW("push",["bb_bench","bb_ohp","incline_db_fly","pushdown","lat_raise","decline_situp"]);
+  c=swapCandidates({id:"decline_situp"},w);
+  T("swap: the core exercise on a Push day swaps to core only", c.length>0&&c.every(x=>(x.ex.primary||[]).includes("core")), c.slice(0,4).map(x=>x.ex.id).join(","));
+  STATE.workouts=savedWk; }
 // --- v47 the worn-muscle cut is one day, not permanent (queue 2026-11-14 item 4) ---
 { const savedRd=readiness, savedWk=STATE.workouts, savedGoal=STATE.settings.goal; STATE.settings.goal="general";
   const sq=ob("bb_squat"); const all=v=>{ const o={}; MUSCLE_ORDER.forEach(m=>o[m]=v); return o; };
