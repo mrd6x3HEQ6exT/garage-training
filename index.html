@@ -1758,9 +1758,20 @@ function generate(focusKey,duration,mode){ PICK_REPEAT_FALLBACK=0;
   const _add1=add; add=(e)=>{ if(!e) return; const before=chosen.length; _add1(e); if(chosen.length>before) bumpExposure(e); };
   const compCount=()=>chosen.filter(x=>x.role==="compound").length;
   const coreCount=()=>chosen.filter(x=>x.role==="core").length;
-  const patCount=p=>chosen.filter(x=>x.pattern===p).length;
+  // v47: triceps-main pressing moves (close-grip bench, triceps dips, bench dips — tagged
+  // horiz_push) neither count toward nor are blocked by the horiz_push pattern limit. Every
+  // Push day's chest press + 2nd chest exercise already used both horiz_push slots, so in a
+  // simulated year these three never appeared once. They stay capped by the triceps job
+  // (2), the bench-variant rule (1) and the pressing rules (max 3, never 3 in a row).
+  // Same for low-back isolation (back extension, superman — tagged "hinge"): the Lower
+  // day's main hinge + 2nd hamstring move always filled both hinge slots, so over 8
+  // simulated years neither was ever generated (Low back sat under its weekly target).
+  // Glute isolation (kickback, pull-through) is NOT exempted: glutes are already over target.
+  const patExempt=e=>{ const p=(e.primary||[])[0]; return p==="triceps"||(p==="erectors"&&e.role!=="compound"); };
+  const TRI_PRESS_W=0.35;
+  const patCount=p=>chosen.filter(x=>x.pattern===p&&!patExempt(x)).length;
   const patLimit=sCount>=8?3:2;
-  const patOK=e=>e.role==="core"||e.pattern==="core"||patCount(e.pattern)<patLimit;
+  const patOK=e=>e.role==="core"||e.pattern==="core"||patExempt(e)||patCount(e.pattern)<patLimit;
   // v43: per-session JOB cap (JOB_GROUPS) — hard through every tier, the top-up and grow.
   const jobOK=e=>jobsOK(chosen,e);
   // CORE FUNCTION variety. Every core exercise shares pattern "core", so patOK/patVariety
@@ -1784,7 +1795,11 @@ function generate(focusKey,duration,mode){ PICK_REPEAT_FALLBACK=0;
     // against it; the hard cfx cap still applies, so variety is preserved regardless.
     const pb=e.prefBias||1;
     return pb>1?Math.min(1,pen*pb):pen; };
-  PICK_WFN=e=>recW(e.id)*exReadinessFactor(e,f.muscles,rmap)*barbellBias(e)*prefBias(e)*loadableBias(e)*injFactor(e)*patVariety(e)*muscleVariety(e)*cfxVariety(e);
+  // v47: triceps presses (exempt from the pattern limit above) get a lower pick weight, so
+  // they show up now and then without taking the day's 3rd pressing slot every Push day —
+  // at full weight they pushed 3-press days from 6% to 42% and shut the landmine press out.
+  const triPressW=e=>(patExempt(e)&&e.pattern==="horiz_push")?TRI_PRESS_W:1;
+  PICK_WFN=e=>recW(e.id)*exReadinessFactor(e,f.muscles,rmap)*barbellBias(e)*prefBias(e)*loadableBias(e)*injFactor(e)*patVariety(e)*muscleVariety(e)*cfxVariety(e)*triPressW(e);
   const hitsFocus=e=>e.primary.some(m=>f.muscles.includes(m))||e.secondary.some(m=>f.muscles.includes(m));
   // Injury: a flagged exercise is EXCLUDED from the strict candidate tiers (not merely
   // down-weighted). injFactor's uniform 0.10 did nothing on a same-pattern day — a push

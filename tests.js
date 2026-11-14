@@ -565,6 +565,30 @@ await (async()=>{
   h=harness({offline:true}); h.store.set("./index.html",new h.Resp("APP")); r=await timed(h.fire("u"));
   T("sw: offline and uncached falls back to the app page", r.body==="APP", r.body);
 })();
+// --- v47 triceps presses and low-back isolation are reachable (queue 2026-11-14 item 7),
+// and the caps still hold at every duration (removed-option-backfill-unchecked) ---
+{ const savedWk=STATE.workouts, savedGoal=STATE.settings.goal; STATE.settings.goal="weight";
+  const seq=(focus,dur,n)=>{ STATE.workouts=[]; const out=[];   // sequential: log each session (fixed-history-sim)
+    for(let i=0;i<n;i++){ const w=generate(focus,dur,"circuit"); w.date=Date.now()-(n-i)*864e5; STATE.workouts.unshift(w); out.push(w); } return out; };
+  const defsOf=w=>w.exercises.map(e=>ob(e.id)).filter(Boolean);
+  // reachability is checked at 45 min (the user's session length): there the pattern limit
+  // is 2 and these moves were shut out; at 60 min the limit is 3 and they already fit.
+  let seen={}; let worst={tri:0,press:0,run:0};
+  for(const dur of [30,45,60]) seq("push",dur,40).forEach(w=>{ const d=defsOf(w); if(dur===45) d.forEach(e=>seen[e.id]=1);
+    worst.tri=Math.max(worst.tri,d.filter(e=>jobsOf(e.id).includes("triceps")).length);
+    worst.press=Math.max(worst.press,d.filter(isPress).length);
+    const order=[]; w.groups.forEach(g=>g.items.forEach(id=>order.push(ob(id)))); worst.run=Math.max(worst.run,pressRun(order.filter(Boolean))); });
+  T("reachable: triceps dips / bench dip appear on Push days", !!(seen.tricep_dips||seen.bench_dip), Object.keys(seen).filter(k=>/dip|cgbp/.test(k)).join(","));
+  T("push caps hold at 30/45/60: <=2 triceps moves", worst.tri<=2, worst.tri);
+  T("push caps hold at 30/45/60: <=3 pressing lifts", worst.press<=3, worst.press);
+  T("push caps hold at 30/45/60: never 3 presses in a row", worst.run<3, worst.run);
+  seen={}; let gl=0, er=0;
+  for(const dur of [30,45,60]) seq("lower",dur,40).forEach(w=>{ const d=defsOf(w); if(dur===45) d.forEach(e=>seen[e.id]=1);
+    gl=Math.max(gl,d.filter(e=>jobsOf(e.id).includes("glute_iso")).length); er=Math.max(er,d.filter(e=>(e.primary||[])[0]==="erectors").length); });
+  T("reachable: a low-back isolation move appears on Lower days", !!(seen.superman||seen.back_ext), Object.keys(seen).filter(k=>/superman|back_ext/.test(k)).join(","));
+  T("lower caps hold at 30/45/60: <=2 glute isolations", gl<=2, gl);
+  T("lower caps hold at 30/45/60: <=1 low-back isolation", er<=1, er);
+  STATE.workouts=savedWk; STATE.settings.goal=savedGoal; }
 // --- v47 swaps keep the day's must-haves (queue 2026-11-14 item 6) ---
 { const savedWk=STATE.workouts; STATE.workouts=[];
   const mkW=(focus,ids)=>({focus,duration:45,exercises:ids.map(id=>buildLoggable(ob(id))),groups:ids.map(id=>({type:"straight",items:[id]}))});
