@@ -1498,6 +1498,9 @@ function incFor(ex){ const m=ex.muscles||[]; return (ex.barbell&&m.some(x=>["qua
 function overloadHint(ex){
   const prev=lastRealSession(ex.id); if(!prev) return null;
   const done=prev.sets.filter(s=>s.done&&!s.drop); if(done.length<2) return null;
+  // v47: last time was a one-day worn-muscle cut at the lighter weight — today's plan already
+  // returns to the normal weight, so don't also stack "+5/+10 lb" on the cut number.
+  if(done.some(s=>s.cutFrom!=null&&parseFloat(s.w)===parseFloat(s.cutTo))) return null;
   const top=parseTopReps(ex.scheme); if(!top) return null;
   const rs=done.map(s=>parseFloat(s.reps)).filter(r=>r>0); if(rs.length<2||!rs.every(r=>r>=top)) return null;
   if(ex.bandKind) return {text:`Cleared ${top}+ reps every set last time — size down a band to make it harder.`};
@@ -1963,7 +1966,7 @@ function normalizeGroupSets(w){
     if(caps.length) target=Math.min(target,Math.min(...caps));
     target=Math.max(2,target);
     exs.forEach(e=>{ const drop=e.sets.filter(s=>s.drop); let work=e.sets.filter(s=>!s.drop);
-      while(work.length<target){ const last=work[work.length-1]||{w:"",reps:""}; work.push({w:last.w,reps:last.reps||"",done:false,band:last.band||null}); }
+      while(work.length<target){ const last=work[work.length-1]||{w:"",reps:""}; const ns={w:last.w,reps:last.reps||"",done:false,band:last.band||null}; if(last.cutFrom!=null){ ns.cutFrom=last.cutFrom; ns.cutTo=last.cutTo; } work.push(ns); }
       while(work.length>target) work.pop();
       e.sets=work.concat(drop);
       // keep the printed scheme honest — "3 × 12–15" must not sit above 4 sets
@@ -1992,7 +1995,14 @@ function buildLoggable(e){
     return (nw>0&&Math.abs(nw-w)>=5)?nw:null; };
   for(let i=0;i<sc.sets;i++){ const src=psets?(psets[i]||psets[psets.length-1]):null;
     let w=src?src.w:"", rp=src?src.reps:"";
-    if(src&&metric==="reps"&&!src.band){ const nw=scaleW(src.w,src.reps); if(nw!=null){ if(!scaledFrom) scaledFrom={w:src.w,reps:src.reps}; w=String(nw); rp=lo?String(lo):""; } }
+    // v47: last time was a one-day worn-muscle cut (below) and the person lifted the cut
+    // weight → plan from the NORMAL weight again. Before, the next plan prefilled from the
+    // cut weight, so every cut was permanent: over a simulated year the cut fired on 39% of
+    // exercises and was the main reason 46-49% of lifts ended lighter than they started.
+    // The reps were done at the lighter load, so don't rescale from them.
+    const restored=!!(src&&src.cutFrom!=null&&parseFloat(src.w)===parseFloat(src.cutTo));
+    if(restored) w=String(src.cutFrom);
+    if(src&&metric==="reps"&&!src.band&&!restored){ const nw=scaleW(src.w,src.reps); if(nw!=null){ if(!scaledFrom) scaledFrom={w:src.w,reps:src.reps}; w=String(nw); rp=lo?String(lo):""; } }
     // v44: keep planned reps inside the range even when the weight can't move (light DBs,
     // bodyweight) — scaleW only resets reps when the weight changes by >=5 lb.
     if(metric==="reps"&&rng&&rp!==""&&isFinite(+rp)&&+rp>0){ if(+rp<lo) rp=String(lo); else if(+rp>hi) rp=String(hi); }
@@ -2003,8 +2013,15 @@ function buildLoggable(e){
   // same threshold/magnitude as the injury down-weight below for consistency. Only
   // applies to weighted, reps-based work with a real number to cut — bodyweight/band/carry
   // exercises are untouched (nothing to reduce that isn't already handled by rep count).
+  // v47: the cut is a ONE-DAY reduction. Each cut set remembers its normal weight
+  // (cutFrom) and the cut weight (cutTo); the next plan returns to cutFrom (see "restored"
+  // above). fatigueCut tells the card why today is lighter.
+  let fatigueCut=null;
   if(metric==="reps"){ const rdMap=readiness(); const primaryRd=Math.min(1,...(e.primary||[]).map(m=>rdMap[m]!=null?rdMap[m]:1));
-    if(primaryRd<FATIGUE_LOAD_TRIGGER){ sets.forEach(s=>{ const wv=parseFloat(s.w); if(isFinite(wv)&&wv>0&&!s.band){ const nw=round5(wv*0.9); if(nw>0) s.w=String(nw); } }); } }
+    if(primaryRd<FATIGUE_LOAD_TRIGGER){ sets.forEach(s=>{ const wv=parseFloat(s.w); if(isFinite(wv)&&wv>0&&!s.band){ const nw=round5(wv*0.9); if(nw>0&&nw<wv){ s.cutFrom=String(wv); s.cutTo=String(nw); s.w=String(nw); } } });
+      const cs=sets.filter(s=>s.cutFrom!=null);
+      if(cs.length){ const worn=(e.primary||[]).filter(m=>rdMap[m]!=null&&rdMap[m]<FATIGUE_LOAD_TRIGGER).map(m=>MUSCLE_LABEL[m]||m);
+        fatigueCut={from:Math.max(...cs.map(s=>+s.cutFrom)),to:Math.max(...cs.map(s=>+s.cutTo)),muscles:worn}; } } }
   if(dropPct){ const base=Math.max(0,...sets.map(s=>parseFloat(s.w)||0)); sets.push({w:base>0?round5(base*(1-dropPct)):"",reps:"",done:false,drop:true}); }
   const req=e.requires||[]; const bandKind=req.includes("resistancebands")?"power":req.includes("hipbands")?"hip":null;
   const prevBand=(prev&&prev.band)?prev.band:null;
@@ -2028,7 +2045,7 @@ function buildLoggable(e){
     const realReps=sets.filter(s=>!s.drop).map(s=>parseInt(s.reps,10)).filter(n=>isFinite(n)&&n>0);
     if(bwStation&&noLoadLogged&&realReps.length===sc.sets&&Math.max(...realReps)<lo){ const mn=Math.min(...realReps),mx=Math.max(...realReps); repLabelFinal=mn===mx?String(mn):(mn+"–"+mx); }
   }
-  return {id:e.id,name:exDisplayName(e),role:e.role,planSets,muscles:[...e.primary,...(e.secondary||[])],scheme:sc.sets+" × "+repLabelFinal,metric,scaledFrom,
+  return {id:e.id,name:exDisplayName(e),role:e.role,planSets,muscles:[...e.primary,...(e.secondary||[])],scheme:sc.sets+" × "+repLabelFinal,metric,scaledFrom,fatigueCut,
     rest:fmt(restSec),restSec,cue:exDisplayCue(e),tech:e._tech||null,smith:prefEquipActive(e),dropPct,unilateral:!!e.unilateral,barbell:isBarbellEx(e),landmine:(e.requires||[]).includes("landmine"),bandKind,band:prevBand,rpe:null,sets,
     _prev:prev?prev.sets.filter(s=>!s.drop).map(s=>({w:s.w,reps:s.reps})):null};
 }
@@ -2598,6 +2615,7 @@ function renderExercise(ex,idx,editable,w,grouped){
   if(ex.cue) h+=`<div class="ex-cue">${esc(ex.cue)}</div>`;
   if(editable){ const oh=overloadHint(ex); if(oh) h+=`<div class="overload">↑ ${esc(oh.text)}</div>`; }
   if(editable&&ex.scaledFrom) h+=`<div class="overload" style="color:var(--steel)">↓ last ${esc(String(ex.scaledFrom.w))}×${esc(String(ex.scaledFrom.reps))} — weight scaled for ${esc(ex.scheme.split("× ")[1]||"the new rep range")}</div>`;
+  if(editable&&ex.fatigueCut) h+=`<div class="overload" style="color:var(--amber)">↓ ${esc((ex.fatigueCut.muscles||[]).join(" + ")||"This muscle")} still recovering — 10% lighter today (${esc(String(ex.fatigueCut.to))} instead of ${esc(String(ex.fatigueCut.from))} lb). Next time goes back to ${esc(String(ex.fatigueCut.from))}.</div>`;
   if(feat("notes")&&STATE.settings.exNotes[ex.id]) h+=`<div class="exnote">📌 ${esc(STATE.settings.exNotes[ex.id])}</div>`;
   { const base=exById(ex.id); if(feat("injury")&&base){ const hits=exInjuryHits(base); if(hits.length) h+=`<div class="injwarn">⚠ easy on the ${hits.map(a=>(INJ_AREAS.find(x=>x[0]===a)||[a,a])[1].toLowerCase()).join(" + ")}</div>`; } }
   if(ex.tech) h+=`<div class="ex-tech">▲ ${esc(ex.tech)}</div>`;
@@ -3315,7 +3333,7 @@ view.addEventListener("click",e=>{
   if(a==="pcclear"){ UI.plateAdd[act.dataset.ex]=[]; renderToday(); return; }
   if(a==="pcfill"){ const ex=STATE.current.exercises.find(e=>e.id===act.dataset.ex); if(!ex) return; const wv=act.dataset.w; let si=ex.sets.findIndex(s=>!s.done&&!s.drop); if(si<0){ toast("All sets are done"); return; } ex.sets[si].w=wv; ex.sets[si]._we=true; for(let j=si+1;j<ex.sets.length;j++){ const sj=ex.sets[j]; if(sj.drop||sj._we) continue; sj.w=wv; } if(ex.dropPct&&!ex._dropManual){ const di=ex.sets.findIndex(s=>s.drop); if(di>=0){ const base=Math.max(0,...ex.sets.filter((s,i)=>i!==di).map(s=>parseFloat(s.w)||0)); if(base>0) ex.sets[di].w=round5(base*(1-ex.dropPct)); } } pCur(); renderToday(); toast("Set "+(si+1)+" filled to "+wv+" lb"); return; }
   if(a==="addset"){ const idx=+act.dataset.ex; const cur=STATE.current.exercises[idx]; const grp=STATE.current.groups.find(g=>g.items.includes(cur.id)); const targets=(grp&&grp.items.length>1)?grp.items.map(id=>STATE.current.exercises.find(e=>e.id===id)).filter(Boolean):[cur];
-    targets.forEach(ex=>{ const di=ex.sets.findIndex(s=>s.drop); const work=ex.sets.filter(s=>!s.drop); const last=work[work.length-1]||{w:"",reps:""}; const ns={w:last.w,reps:"",done:false}; if(di>=0) ex.sets.splice(di,0,ns); else ex.sets.push(ns); });
+    targets.forEach(ex=>{ const di=ex.sets.findIndex(s=>s.drop); const work=ex.sets.filter(s=>!s.drop); const last=work[work.length-1]||{w:"",reps:""}; const ns={w:last.w,reps:"",done:false}; if(last.cutFrom!=null){ ns.cutFrom=last.cutFrom; ns.cutTo=last.cutTo; } if(di>=0) ex.sets.splice(di,0,ns); else ex.sets.push(ns); });
     pCur(); renderToday(); return; }
   if(a==="rpe"){ const ex=STATE.current.exercises[+act.dataset.ex]; const n=+act.dataset.rpe; ex.rpe=ex.rpe===n?null:n; pCur(); renderToday(); return; }
   if(a==="rest"){ startRest(restForKey(act.dataset.key,+act.dataset.sec),act.dataset.name,act.dataset.key); return; }

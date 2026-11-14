@@ -565,6 +565,29 @@ await (async()=>{
   h=harness({offline:true}); h.store.set("./index.html",new h.Resp("APP")); r=await timed(h.fire("u"));
   T("sw: offline and uncached falls back to the app page", r.body==="APP", r.body);
 })();
+// --- v47 the worn-muscle cut is one day, not permanent (queue 2026-11-14 item 4) ---
+{ const savedRd=readiness, savedWk=STATE.workouts, savedGoal=STATE.settings.goal; STATE.settings.goal="general";
+  const sq=ob("bb_squat"); const all=v=>{ const o={}; MUSCLE_ORDER.forEach(m=>o[m]=v); return o; };
+  const sess=(id,daysAgo,ex)=>({id,date:Date.now()-daysAgo*864e5,focus:"lower",focusName:"Lower",exercises:[ex],conditioning:[],groups:[]});
+  STATE.workouts=[sess("p1",3,{id:"bb_squat",sets:[1,2,3].map(()=>({w:"160",reps:"8",done:true}))})];
+  readiness=()=>{ const o=all(1); o.quads=0.2; return o; };
+  const cut=buildLoggable(sq); const c0=cut.sets.filter(s=>!s.drop)[0];
+  T("cut: worn muscle plans 10% lighter", c0.w==="145", c0.w);
+  T("cut: each set remembers its normal weight", c0.cutFrom==="160"&&c0.cutTo==="145", c0.cutFrom+"/"+c0.cutTo);
+  T("cut: the card is told why", !!cut.fatigueCut&&cut.fatigueCut.from===160&&cut.fatigueCut.to===145&&cut.fatigueCut.muscles.includes("Quads"), JSON.stringify(cut.fatigueCut));
+  // logged as planned, topping the range (12 = top of general 8–12)
+  STATE.workouts=[sess("p2",1,{...cut,sets:cut.sets.map(s=>({...s,reps:"12",done:true}))}),...STATE.workouts];
+  readiness=()=>all(1);
+  const back=buildLoggable(sq);
+  T("cut: next plan returns to the normal weight", back.sets[0].w==="160", back.sets[0].w);
+  T("cut: no '+lb' hint stacked on the lighter day", overloadHint(back)===null, JSON.stringify(overloadHint(back)));
+  // the person typed their own weight instead of the cut one -> their number is kept
+  STATE.workouts[0].exercises[0].sets.forEach(s=>{ if(!s.drop) s.w="150"; });
+  const own=buildLoggable(sq); T("cut: a weight you typed yourself is kept", own.sets[0].w==="150", own.sets[0].w);
+  // the markers survive "+ add set" and group set-matching, so every set restores
+  const w={exercises:[{...cut,id:"bb_squat",sets:cut.sets.filter(s=>!s.drop).slice(0,2)},{id:"x2",sets:[1,2,3,4].map(()=>({w:"10",reps:"10"}))}],groups:[{type:"superset",items:["bb_squat","x2"]}]};
+  normalizeGroupSets(w); T("cut: markers copied when sets are added", w.exercises[0].sets.every(s=>s.cutFrom==="160"), JSON.stringify(w.exercises[0].sets.map(s=>s.cutFrom)));
+  readiness=savedRd; STATE.workouts=savedWk; STATE.settings.goal=savedGoal; }
 // --- v47 storage durability (queue 2026-11-14 item 2) ---
 await (async()=>{
   const savedStorage=navigator.storage, savedPersisted=UI.persisted, savedTab=STATE.tab;
