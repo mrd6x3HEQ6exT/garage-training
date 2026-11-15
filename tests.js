@@ -664,7 +664,8 @@ await (async()=>{
   const b4=buildLoggable(ob("bb_bench"));
   T("QA: no '+lb' hint on a cut day", overloadHint(b4)===null, JSON.stringify(overloadHint(b4)));
   STATE.workouts.unshift(sess({...b4,sets:b4.sets.filter(s=>!s.drop).map(s=>({...s,reps:"12",done:true}))},1)); readiness=()=>all(1);
-  T("QA: the increase earned before a cut day is kept", buildLoggable(ob("bb_bench")).sets[0].w==="140", buildLoggable(ob("bb_bench")).sets[0].w);
+  { const exp=String(nextLoad({id:"bb_bench",barbell:isBarbellEx(ob("bb_bench")),muscles:[...ob("bb_bench").primary,...(ob("bb_bench").secondary||[])]},135)); // v50: the app's own step (change plates)
+    T("QA: the increase earned before a cut day is kept", +exp>135&&buildLoggable(ob("bb_bench")).sets[0].w===exp, buildLoggable(ob("bb_bench")).sets[0].w+" vs "+exp); }
   // QA-B 5: a Lower day keeps its calves (sequential, 60 min, straight sets)
   STATE.workouts=[]; let noCalf=0; for(let i=0;i<120;i++){ const w=generate("lower",60,"strength"); w.date=Date.now()-(120-i)*864e5; STATE.workouts.unshift(w); if(!w.exercises.some(e=>(ob(e.id)||{}).primary&&ob(e.id).primary.includes("calves"))) noCalf++; }
   T("QA: 60-min Lower days keep their calves must-have", noCalf===0, noCalf+"/120 missing");
@@ -944,7 +945,9 @@ await (async()=>{
   await coachExport("checkin"); T("check-in: sharing the brief marks it done", checkinDue(Date.now())===false&&shared.includes("WEEKLY CHECK-IN")&&shared.includes("== WHAT I WANT NOW ==\nWeekly check-in"));
   delete navigator.share;
   // Today cards
-  coachSt().lastCheckin=0; STATE.tab="today"; renderToday(); let h=global.viewHTML;
+  STATE.tab="today"; renderToday(); let h=global.viewHTML;
+  T("today: after a check-in goes out, the card asks for Claude's reply", h.includes("Your coach's reply")&&h.includes('data-action="coachimport"')&&!h.includes('data-action="coachcheckin"'));
+  coachSt().lastCheckin=0; coachSt().replyPending=0; renderToday(); h=global.viewHTML;
   T("today: check-in card shows when due", h.includes('data-action="coachcheckin"')&&h.includes('data-action="coachskip"'));
   coachApply(coachPlan({v:1,actions:[{do:"block",name:"Base <b>",weeks:6,start:ymdOf(now)}]})); renderToday(); h=global.viewHTML;
   T("today: the running block shows its week, escaped", h.includes("Base &lt;b&gt;")&&!h.includes("Base <b>")&&h.includes("week 1 of 6"));
@@ -1066,9 +1069,74 @@ await (async()=>{
         T("QA49: a timed hold shows seconds, not an est. max", line.includes("45 lb × 40s")&&!line.includes("est. max"), line); }
       else T("QA49: library has a timed exercise to check", false);
       STATE.workouts=[ses(1,"bb_row",[{w:"135",reps:"8"}]),ses(8,"bb_row",[{w:"135",reps:"8"}])]; const nb3=coachNumbers(n0);
-      T("QA49: each lift lists the app's own next step (bb_row = incFor)", nb3.includes("[bb_row]")&&new RegExp("\\[bb_row\\][^\\n]*next \\+"+incFor({barbell:isBarbellEx(ob("bb_row")),muscles:[...ob("bb_row").primary,...(ob("bb_row").secondary||[])]})+" lb").test(nb3), (nb3.split("\n").find(l=>l.includes("[bb_row]"))||""));
+      const nlRow=typeof nextLoad==="function"?nextLoad({id:"bb_row",barbell:isBarbellEx(ob("bb_row")),muscles:[...ob("bb_row").primary,...(ob("bb_row").secondary||[])]},135):"?";
+      T("QA49: each lift lists the app's own next weight (bb_row = nextLoad)", nb3.includes("[bb_row]")&&new RegExp("\\[bb_row\\][^\\n]*next "+nlRow+" lb").test(nb3), (nb3.split("\n").find(l=>l.includes("[bb_row]"))||""));
       STATE.workouts=sw; }
   }
+  // ---- v50: change-plate weight steps, deload week, reply card, due notes ----
+  if(typeof nextLoad==="function"&&typeof deloadWeekNow==="function"){ const realNow=Date.now, realRd=readiness; readiness=()=>({});
+    const at=(y,mo,d,h)=>new Date(y,mo-1,d,h).getTime(); const L=id=>({id,barbell:isBarbellEx(ob(id)),muscles:[...ob(id).primary,...(ob(id).secondary||[])]});
+    const item=STATE.equipment.find(x=>x.on&&x.plateInv); const savedInv=item?JSON.parse(JSON.stringify(item.plateInv)):null;
+    if(item) item.plateInv=Object.assign({},DEFAULT_PLATE_INV);
+    T("v50: change plates are in the default inventory", DEFAULT_PLATE_INV[1]===4&&DEFAULT_PLATE_INV[0.5]===4&&PLATE_SIZES.includes(1)&&PLATE_SIZES.includes(0.5)&&!!item);
+    // spec (user 2026-11-15; COACHING.md §8): bars +2.5% (+5% on squats/hinges) in whole lb, at least 1 lb, never above the old 5/10 lb step; dumbbells +5
+    [["bb_bench",135,138],["bb_bench",225,230],["bb_squat",225,235],["bb_squat",135,142],["bb_row",135,138],["bb_rdl",95,100],["bb_bench",40,41],["bb_bench",137.5,141],["db_bench",50,55],["db_bench",45,55],["kb_side_swing",35,40],["kb_side_swing",53,null]]
+      .forEach(([id,b,exp])=>T("v50 step: "+id+" "+b+" -> "+exp, nextLoad(L(id),b)===exp, nextLoad(L(id),b)));
+    T("v50: 138 lb loads exactly with change plates", platesPerSide(138,45).remainder===0&&platesPerSide(138,45).achievable===138, JSON.stringify(platesPerSide(138,45)));
+    if(item){ item.plateInv=Object.assign({},DEFAULT_PLATE_INV,{1:0,0.5:0});
+      T("v50: without change plates the steps stay 5 lb (bench 135 -> 140, squat 225 -> 235)", nextLoad(L("bb_bench"),135)===140&&nextLoad(L("bb_squat"),225)===235, nextLoad(L("bb_bench"),135)+" "+nextLoad(L("bb_squat"),225));
+      item.plateInv=Object.assign({},DEFAULT_PLATE_INV); }
+    const eqT=[{id:"bar",plateInv:{45:6,25:2,10:4,5:4,2.5:2}},{id:"x",plateInv:{45:2,1:0}}]; migratePlateInv(eqT);
+    T("v50: stored inventories get the change plates once; a count the user set is kept", eqT[0].plateInv[1]===4&&eqT[0].plateInv[0.5]===4&&eqT[0].plateInv[45]===6&&eqT[1].plateInv[1]===0&&eqT[1].plateInv[0.5]==null);
+    T("v50: the overload hint uses the new step", /a\.sets|try \$\{nextLoad\(ex,base\)\} lb/.test(__html)&&!/try \$\{round5\(base\+incFor\(ex\)\)\}/.test(__html));
+    // deload week: block of 4 weeks from Oct 25 with week 4 as deload; "today" = Sun Nov 15 (day 21 = week 4)
+    const d0=at(2026,11,15,10); Date.now=()=>d0; const sw=STATE.workouts, scur=STATE.current;
+    STATE.settings.coach={block:{name:"Base",weeks:4,start:"2026-10-25",deload:4,t:d0-30*DAY}};
+    T("v50 deload: deload week detected only in its week", deloadWeekNow(d0)===true&&deloadWeekNow(d0-7*DAY)===false&&deloadWeekNow(d0+7*DAY)===false);
+    const rr=String(schemeFor(ob("bb_bench").role).reps).match(/(\d+)[–-](\d+)/); const lo=rr?rr[1]:"8", hi=rr?rr[2]:"12", sch=(schemeFor(ob("bb_bench").role).sets)+" × "+lo+"–"+hi;
+    // logged at the BOTTOM of the range: nothing earned, so the week after returns to exactly 135
+    STATE.workouts=[{id:"dl1",date:d0-3*DAY,focus:"push",focusName:"Push",exercises:[{id:"bb_bench",name:"Bench",scheme:sch,sets:[1,2,3].map(()=>({w:"135",reps:lo,done:true}))}],conditioning:[],groups:[]}];
+    STATE.settings.coach.block.deload=null; const normal=buildLoggable(ob("bb_bench")); STATE.settings.coach.block.deload=4;
+    const dl=buildLoggable(ob("bb_bench")); const nN=normal.sets.filter(s=>!s.drop).length, nD=dl.sets.filter(s=>!s.drop).length;
+    T("v50 deload: one set fewer (never under 2)", !normal.deload&&dl.deload===true&&nD===Math.max(2,nN-1)&&dl.planSets===nD&&/^\d+/.test(dl.scheme)&&+dl.scheme.match(/^\d+/)[0]===nD, nN+" -> "+nD+" "+dl.scheme);
+    T("v50 deload: 135 lb -> 120 lb (90% to the nearest 5 lb, loadable)", dl.sets.every(s=>s.w==="120"&&s.cutFrom==="135"), dl.sets.map(s=>s.w).join(","));
+    T("v50 deload: no drop sets, no 'go heavier' hint", !dl.sets.some(s=>s.drop)&&overloadHint(dl)===null);
+    STATE.current={id:"dlc",date:d0,focus:"push",focusName:"Push",duration:45,mode:"circuit",exercises:[dl],conditioning:[],groups:[{type:"straight",items:["bb_bench"]}],note:""}; STATE.tab="today"; renderToday();
+    T("v50 deload: the card says why", global.viewHTML.includes("Deload week — lighter today (120 instead of 135 lb) and one set fewer. Next week: 135 lb."));
+    STATE.current=null; renderToday();
+    T("v50 deload: Today's block line says sessions are lighter", global.viewHTML.includes("sessions are planned lighter this week"));
+    const gw=generate("push",45,"circuit");
+    T("v50 deload: a whole generated session is the deload version", gw.exercises.length>0&&gw.exercises.every(e=>e.deload===true&&!e.sets.some(s=>s.drop)&&e.sets.length<=e.planSets), gw.exercises.map(e=>e.id+":"+e.sets.length+"/"+e.planSets).join(","));
+    STATE.workouts.unshift({id:"dl2",date:d0+DAY,focus:"push",focusName:"Push",exercises:[Object.assign({},dl,{sets:dl.sets.map(s=>Object.assign({},s,{reps:lo,done:true}))})],conditioning:[],groups:[]});
+    Date.now=()=>d0+7*DAY; const after=buildLoggable(ob("bb_bench"));
+    T("v50 deload: the week after returns to 135 lb with the normal sets", !after.deload&&after.sets.filter(s=>!s.drop).every(s=>s.w==="135")&&after.sets.filter(s=>!s.drop).length===nN, after.sets.map(s=>s.w).join(","));
+    // logged at the TOP of the range before the deload: the earned step (nextLoad) survives the deload week
+    Date.now=()=>d0; STATE.workouts=[{id:"dl3",date:d0-3*DAY,focus:"push",focusName:"Push",exercises:[{id:"bb_bench",name:"Bench",scheme:sch,sets:[1,2,3].map(()=>({w:"135",reps:hi,done:true}))}],conditioning:[],groups:[]}];
+    const dlE=buildLoggable(ob("bb_bench")); const earnedW=String(nextLoad(L("bb_bench"),135));
+    STATE.workouts.unshift({id:"dl4",date:d0+DAY,focus:"push",focusName:"Push",exercises:[Object.assign({},dlE,{sets:dlE.sets.map(s=>Object.assign({},s,{reps:lo,done:true}))})],conditioning:[],groups:[]});
+    Date.now=()=>d0+7*DAY; const afterE=buildLoggable(ob("bb_bench"));
+    T("v50 deload: an increase earned before the deload is kept for the week after ("+earnedW+" lb)", earnedW==="138"&&dlE.sets.every(s=>s.cutNext===earnedW)&&afterE.sets.filter(s=>!s.drop).every(s=>s.w===earnedW), afterE.sets.map(s=>s.w).join(","));
+    Date.now=()=>d0;
+    T("v50 deload: the brief tells the coach the app plans the deload itself", coachBrief().includes("the app plans every exercise itself with one set fewer"));
+    // reply card and due notes ("today" = Sun Nov 15)
+    Date.now=()=>d0; STATE.settings.coach={}; STATE.settings.feat.coach=true;
+    navigator.share=async()=>{}; await coachExport("checkin"); delete navigator.share;
+    T("v50: a sent check-in waits for Claude's reply", replyPending(Date.now())===true);
+    coachApply(coachPlan({v:1,actions:[{do:"note",kind:"goal",text:"Reply arrived note."}]}));
+    T("v50: importing Claude's reply clears the reply card", replyPending(Date.now())===false);
+    coachSt().replyPending=d0-4*DAY; T("v50: the reply card gives up after 3 days", replyPending(Date.now())===false);
+    T("v50: No changes clears the reply card", /a==="coachreplyx"\)\{ coachSt\(\)\.replyPending=0;/.test(__html));
+    { const c=coachSt(); c.replyPending=0; c.lastCheckin=d0; c.notes=[{id:"nd1",t:1,kind:"watch",text:"Knee <check> again",review:"2026-11-15"},{id:"nd2",t:1,kind:"goal",text:"Later note here",review:"2026-11-20"}]; }
+    renderToday(); let h=global.viewHTML;
+    T("v50: a note due today shows on Today (escaped); a later one doesn't", h.includes("due for review")&&h.includes("Knee &lt;check&gt; again")&&!h.includes("Later note here"));
+    coachSt().reviewSnooze=d0; renderToday();
+    T("v50: Later hides it for today", !global.viewHTML.includes("due for review"));
+    Date.now=()=>d0+DAY; renderToday(); T("v50: it comes back the next day", global.viewHTML.includes("due for review")); Date.now=()=>d0;
+    coachSt().reviewSnooze=0; coachSt().lastCheckin=0; coachSt().checkinDay=0; renderToday(); h=global.viewHTML;
+    T("v50: when the check-in is due it covers the due notes", !h.includes("due for review")&&h.includes('data-action="coachcheckin"'));
+    const rb=coachBrief("review"); T("v50: the review brief asks about the DUE notes", rb.includes(COACH_ASKS.review)&&rb.includes("— DUE"));
+    Date.now=realNow; readiness=realRd; STATE.workouts=sw; STATE.current=scur; if(item&&savedInv) item.plateInv=savedInv;
+  } else T("v50: nextLoad and deloadWeekNow exist", false);
   STATE.settings=saved.s; STATE.workouts=saved.wk; STATE.current=saved.cur; STATE.bw=saved.bw; STATE.tab=saved.tab; UI.debriefFor=saved.df; mergeCustomExercises(); } }
 STATE.settings.goal="general";
 ["today","log","prog","gear","set"].forEach(t=>{STATE.tab=t;try{render();}catch(e){T("tab "+t,false,e.message);}});

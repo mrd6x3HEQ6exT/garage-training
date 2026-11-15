@@ -21,7 +21,8 @@ chat to the next.
 
 | When | Where | What happens |
 |---|---|---|
-| Weekly check-in | Today shows **Weekly check-in** on your check-in day (Setup → Claude Coach; default Sunday). Or Setup → **Check in now**. | Sends your week. Claude reviews it, gives at most 3 changes and updates its notes. The card stays until you check in or tap **Not this week** (a skip isn't reported to the coach as a check-in). Checking in up to 2 days early counts for that week. |
+| Weekly check-in | Today shows **Weekly check-in** on your check-in day (Setup → Claude Coach; default Sunday). Or Setup → **Check in now**. | Sends your week. Claude reviews it, gives at most 3 changes and updates its notes. The card stays until you check in or tap **Not this week** (a skip isn't reported to the coach as a check-in). Checking in up to 2 days early counts for that week. After you check in, the card becomes **Your coach's reply**: tap **Paste reply** (or **No changes** if Claude only answered). It goes away by itself after 3 days. |
+| A note's review date arrives | Today shows **Coach note due for review** (not when the check-in is due: the check-in covers it). | **Review with coach** sends a brief asking Claude to go through the due notes; **Later** hides the card until tomorrow. |
 | After a workout | Log shows **Debrief with your coach?** right after Finish. Any session: Log → View → **Debrief with coach**. | A short review of that session and targets for next time. |
 | During a workout | ••• → **Ask your coach about this workout** → Short on time / Something hurts / Equipment missing / Just a question. | The brief carries today's workout and your request; add the details in Claude. |
 | Anything else | Setup → **Export to Claude**. | The full brief, no fixed request. |
@@ -39,7 +40,8 @@ The weekly reminder and the debrief offer can be turned off: Setup → Features 
 - **Coach notes** and the **training block** — the coach's memory.
 - **Coach's numbers** — sessions logged (strength and cardio apart, against your plan), weekly
   sets per muscle and balance against your targets (COACHING.md), each lift's trend over 8 weeks
-  (UP / FLAT / STALLED / DOWN) and the next weight step the app will suggest, new bests, effort,
+  (UP / FLAT / STALLED / DOWN) and the next weight the app will suggest (bars move in small
+  steps with your change plates, see COACHING.md §8), new bests, effort,
   bodyweight. Trends compare like with like: the same band, with or without added weight, a
   similar rep range; lighter recovery days are left out unless you lifted your normal weight.
 - Your setup, plan, equipment, recovery, recent sessions and the exercises you can do.
@@ -56,7 +58,7 @@ The weekly reminder and the debrief offer can be turned off: Setup → Features 
 | `plan` | Set a day's morning and/or afternoon focus in the weekly planner. |
 | `custom_exercise` / `remove_custom` | Add (or remove) an exercise the app doesn't have. Custom exercises can be used in Claude's workouts and added by hand; the app never picks them automatically. A removed one disappears from the library, pins, preferences and saved workouts, but your logged sessions keep it. |
 | `note` / `note_remove` | Add a coach note (goal, decision or watch, with an optional review date) or remove one. The coach can add notes while there are fewer than 40; you can also remove them in Setup. Merging two devices' backups can hold up to 80 (the oldest go past that, and the import says so). |
-| `block` / `end_block` | Start (or replace) a 2–16 week training block with a goal, targets and a deload week, or end it. Today shows the week. The app does not lighten deload-week sessions by itself: the coach tells you what to change. |
+| `block` / `end_block` | Start (or replace) a 2–16 week training block with a goal, targets and a deload week, or end it. Today shows the week. In the deload week the app plans every exercise with one set fewer and about 10% less weight, and returns to your normal weights the week after. |
 
 The app checks every exercise id against its library and your switched-on gear, every value
 against its allowed range, and ignores anything else. Only one workout can be loaded per reply

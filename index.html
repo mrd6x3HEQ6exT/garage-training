@@ -422,7 +422,7 @@ a.btn{text-decoration:none}
 const MEM={};
 const hasStore=typeof window!=="undefined"&&window.storage&&typeof window.storage.get==="function";
 const LS=(()=>{ try{ const k="__rr_probe"; window.localStorage.setItem(k,"1"); window.localStorage.removeItem(k); return window.localStorage; }catch(e){ return null; } })();
-const BUILD="v49";
+const BUILD="v50";
 function lsGet(k){ if(!LS) return null; try{ const v=LS.getItem(k); return v!=null?JSON.parse(v):null; }catch(e){ return null; } }
 function lsSet(k,v){ if(!LS) return; try{ LS.setItem(k,JSON.stringify(v)); }catch(e){} }
 async function loadKey(k){
@@ -439,10 +439,12 @@ function mergeWorkouts(a,b){
 
 /* ---------------- Equipment ---------------- */
 const KG=k=>Math.round(k*2.2046);
-const DEFAULT_PLATE_INV={45:6,25:2,10:4,5:4,2.5:2};
+// v50: change plates (user, 2026-11-15: "I have all types of change plates ... .5, 1, 2.5 and
+// 5 lb") — 2 pairs each of 1 and 0.5 lb, so planned jumps can be as small as 1 lb.
+const DEFAULT_PLATE_INV={45:6,25:2,10:4,5:4,2.5:2,1:4,0.5:4};
 const DEFAULT_EQUIPMENT=[
   {id:"db",  cat:"Free weights",name:"Adjustable dumbbells (pair)",note:"5–60 lb",caps:["dumbbells"],on:true,loads:[5,10,15,20,25,30,35,40,45,55,60]},
-  {id:"bar", cat:"Free weights",name:"Barbell + plates",note:"45 lb bar · 6×45 4×10 2×25 4×5 2×2.5",caps:["barbell","plates"],on:true,bar:45,plateInv:{...DEFAULT_PLATE_INV}},
+  {id:"bar", cat:"Free weights",name:"Barbell + plates",note:"45 lb bar · 6×45 4×10 2×25 4×5 2×2.5 · change plates 4×1 4×0.5",caps:["barbell","plates"],on:true,bar:45,plateInv:{...DEFAULT_PLATE_INV}},
   {id:"trap",cat:"Free weights",name:"Bells of Steel open trap bar",note:'59" · ~45 lb',caps:["trapbar"],on:true,bar:45},
   {id:"lm",  cat:"Free weights",name:"Landmine + 35 lb landmine bar",note:"rack attachment",caps:["landmine"],on:true,bar:35},
   {id:"ez",  cat:"Free weights",name:"REP multi-grip curl bar",note:"EZ curl · ~25 lb",caps:["ezbar"],on:true,bar:25},
@@ -945,7 +947,7 @@ function exInjuryHits(e){ const inj=STATE.settings.injuries||[]; if(!inj.length)
   return out; }
 function injFactor(e){ return (feat("injury")&&exInjuryHits(e).length)?0.10:1; }
 function schemeFor(role){ const base=SCHEME[role]||SCHEME.accessory; const g=goalDef(); if(g.scheme&&g.scheme[role]){ const a=g.scheme[role]; return {sets:base.sets,reps:a[0],rest:fmt(a[1]),restSec:a[1]}; } return base; }
-const PLATE_SIZES=[45,25,10,5,2.5];
+const PLATE_SIZES=[45,25,10,5,2.5,1,0.5];
 const POWER_BANDS=[
   {id:"y",name:"3X-Light",css:"#E8C13A",color:"yellow",lbs:"5–15 lb"},
   {id:"r",name:"2X-Light",css:"#D93B2B",color:"red",lbs:"5–35 lb"},
@@ -964,7 +966,7 @@ function bandSet(kind){ return kind==="hip"?HIP_BANDS:POWER_BANDS; }
 function bandById(kind,id){ return bandSet(kind).find(b=>b.id===id)||null; }
 function readableOn(hex){ try{ const h=hex.replace("#",""); const r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4,6),16); return (0.299*r+0.587*g+0.114*b)>150?"#0e0e0e":"#ffffff"; }catch(e){ return "#fff"; } }
 function bandSwatch(bandId,kind,exi,si){ const b=bandById(kind,bandId); const bg=b?b.css:"var(--panel2)"; const lbl=b?b.name:"tap"; const tc=b?readableOn(b.css):"var(--muted)"; return `<button class="setband-sw" data-action="setbandset" data-ex="${exi}" data-set="${si}" style="background:${bg};color:${tc}">${lbl}</button>`; }
-const PLATE_VIS={45:{c:"var(--p45)",h:118,w:17},25:{c:"var(--p25)",h:94,w:15},10:{c:"var(--p10)",h:72,w:13},5:{c:"var(--p5)",h:54,w:11},2.5:{c:"var(--p25s)",h:40,w:10}};
+const PLATE_VIS={45:{c:"var(--p45)",h:118,w:17},25:{c:"var(--p25)",h:94,w:15},10:{c:"var(--p10)",h:72,w:13},5:{c:"var(--p5)",h:54,w:11},2.5:{c:"var(--p25s)",h:40,w:10},1:{c:"var(--p25s)",h:32,w:9},0.5:{c:"var(--p25s)",h:26,w:9}};
 
 /* ---------------- State ---------------- */
 let STATE={
@@ -989,6 +991,9 @@ async function boot(){
   if(eq&&Array.isArray(eq)){
     const byId={}; eq.forEach(e=>byId[e.id]=e);
     STATE.equipment=DEFAULT_EQUIPMENT.map(d=>byId[d.id]?{...d,on:byId[d.id].on,plateInv:byId[d.id].plateInv||d.plateInv,bar:byId[d.id].bar||d.bar}:{...d});
+    // v50: stored inventories predate change plates — add the user's 1 and 0.5 lb pairs once
+    // (a count the user later sets, even 0, is kept)
+    migratePlateInv(STATE.equipment);
     eq.filter(e=>e.custom).forEach(e=>STATE.equipment.push(e));
   }
   if(st) STATE.settings=Object.assign(STATE.settings,st);
@@ -1495,9 +1500,27 @@ function lastRealSession(exId){ for(const w of STATE.workouts){ if(w.ref) contin
 function lastCond(id){ for(const w of STATE.workouts){ if(w.ref) continue; const c=(w.conditioning||[]).find(x=>x.id===id); if(c&&c.sets&&c.sets.some(s=>s.done)) return c; } return null; }
 function parseTopReps(scheme){ const m=String(scheme).match(/(\d+)\s*[–-]\s*(\d+)/); if(m) return +m[2]; const s=String(scheme).match(/×\s*(\d+)/); return s?+s[1]:null; }
 function incFor(ex){ const m=ex.muscles||[]; return (ex.barbell&&m.some(x=>["quads","hams","glutes","back"].includes(x)))?10:5; }
+// v50 (user, 2026-11-15: change plates of 0.5, 1, 2.5 and 5 lb): the next-weight step for a
+// plate-loaded bar (barbell, trap bar, Smith) is about 2.5% of the working weight (5% on squats
+// and hinges), rounded to what the owned change plates can add (smallest pair, e.g. 2 × 0.5 =
+// 1 lb), never more than the old fixed step (incFor: 10 lb on back/leg barbell lifts, 5 lb
+// otherwise). Dumbbells, kettlebells, cables and bodyweight keep the fixed +5.
+// Returns the TARGET weight, not the step, so the total is always loadable.
+const STEP_PCT={bar:0.025,big:0.05};
+function migratePlateInv(eq){ (eq||[]).forEach(x=>{ if(x&&x.plateInv&&x.plateInv[1]==null&&x.plateInv[0.5]==null) x.plateInv=Object.assign({},x.plateInv,{1:DEFAULT_PLATE_INV[1],0.5:DEFAULT_PLATE_INV[0.5]}); }); }
+function minPlatePair(){ const inv=plateInv(); const owned=PLATE_SIZES.filter(p=>(inv[p]||0)>=2); return owned.length?2*Math.min(...owned):5; }
+// Dumbbells and kettlebells go to the next weight the user OWNS (v50: "+5" suggested a 60 lb
+// kettlebell above a 53 lb top bell); null when they're already on the heaviest one.
+function nextLoad(ex,base){ base=parseFloat(base); if(!(base>0)) return null; const inc=incFor(ex);
+  if(!ex.barbell){ const cls=implClass(exById(ex.id)||ex);
+    if(cls==="db"||cls==="kb"){ const L=loadsFor(cls==="db"?"dumbbells":"kettlebell"); if(L&&L.length){ const up=L.filter(x=>x>base).sort((a,b)=>a-b); return up.length?up[0]:null; } }
+    return round5(base+inc); }
+  const d=exById(ex.id)||ex; const big=d.pattern==="squat"||d.pattern==="hinge"; const q=minPlatePair();
+  const step=Math.min(inc,Math.max(q,Math.round(base*(big?STEP_PCT.big:STEP_PCT.bar)/q)*q));
+  return Math.round((base+step)/q)*q; }
 // Progressive-overload nudge: did they clear the top of the rep range on every set last time?
 function overloadHint(ex){
-  if(ex&&ex.fatigueCut) return null; // v48 (QA): today is a lighter day — don't also say "go heavier"
+  if(ex&&(ex.fatigueCut||ex.deload)) return null; // v48 (QA): today is a lighter day — don't also say "go heavier" (v50: deload week too)
   const prev=lastRealSession(ex.id); if(!prev) return null;
   const done=prev.sets.filter(s=>s.done&&!s.drop); if(done.length<2) return null;
   // v47: last time was a one-day worn-muscle cut at the lighter weight — today's plan already
@@ -1507,7 +1530,8 @@ function overloadHint(ex){
   const rs=done.map(s=>parseFloat(s.reps)).filter(r=>r>0); if(rs.length<2||!rs.every(r=>r>=top)) return null;
   if(ex.bandKind) return {text:`Cleared ${top}+ reps every set last time — size down a band to make it harder.`};
   const ws=done.map(s=>parseFloat(s.w));
-  if(ws.every(w=>w>0)){ const base=Math.max(...ws); return {text:`Cleared ${top}+ reps every set last time — try ${round5(base+incFor(ex))} lb today.`}; }
+  if(ws.every(w=>w>0)){ const base=Math.max(...ws), nl=nextLoad(ex,base);
+    return nl?{text:`Cleared ${top}+ reps every set last time — try ${nl} lb today.`}:{text:`Cleared ${top}+ reps every set on the heaviest weight you own — add 1–2 reps or slow the lowering.`}; }
   return {text:`Cleared ${top}+ reps every set — add 1–2 reps or a little load today.`};
 }
 function warmupRamp(ex){
@@ -2065,6 +2089,11 @@ function cutWeight(e,wv){ const cls=implClass(e); const target=wv*0.9;
 function buildLoggable(e){
   let sc=schemeFor(e.role); const prev=lastSession(e.id);
   if(EX_SET_CAP[e.id]) sc={...sc,sets:Math.min(sc.sets,EX_SET_CAP[e.id])};
+  // v50: a training block's deload week (user's "yes", 2026-11-15, queue item 16) plans every
+  // exercise with one set fewer (never under 2) and, below, about 10% less weight — the same
+  // one-day cut the worn-muscle rule uses, so the week after returns to the normal weight.
+  const deload=deloadWeekNow(Date.now());
+  if(deload) sc={...sc,sets:Math.max(2,sc.sets-1)};
   const planSets=sc.sets;
   if(goalDef().straight&&STRONG_HIGHREP.has(e.id)) sc={...sc,reps:"10–15",restSec:60};
   const ov=(STATE.settings.restOverrides||{})[e.id];
@@ -2130,7 +2159,14 @@ function buildLoggable(e){
       if(cs.length){ const worn=(e.primary||[]).filter(m=>rdMap[m]!=null&&rdMap[m]<FATIGUE_LOAD_TRIGGER).map(m=>MUSCLE_LABEL[m]||m);
         const from=Math.max(...cs.map(s=>+s.cutFrom));
         fatigueCut={from,to:Math.max(...cs.map(s=>+s.cutTo)),next:Math.max(from,...cs.map(s=>+(s.cutNext||0))),muscles:worn}; } } }
-  if(dropPct){ const base=Math.max(0,...sets.map(s=>parseFloat(s.w)||0)); sets.push({w:base>0?round5(base*(1-dropPct)):"",reps:"",done:false,drop:true}); }
+  let deloadCut=null;
+  if(deload&&metric==="reps"){
+    const pre=overloadHint({id:e.id,scheme:sc.sets+" × "+repLabel,barbell:isBarbellEx(e),muscles:[...e.primary,...(e.secondary||[])]});
+    const preM=pre&&/try (\d+(?:\.\d+)?) lb/.exec(pre.text); const earned=preM?+preM[1]:null;
+    sets.forEach(s=>{ if(s.cutFrom!=null||s.band) return; const wv=parseFloat(s.w); if(isFinite(wv)&&wv>0){ const nw=cutWeight(e,wv); if(nw!=null){ s.cutFrom=String(wv); s.cutTo=String(nw); if(earned&&earned>wv) s.cutNext=String(earned); s.w=String(nw); } } });
+    const cs=sets.filter(s=>s.cutFrom!=null);
+    if(cs.length&&!fatigueCut){ const from=Math.max(...cs.map(s=>+s.cutFrom)); deloadCut={from,to:Math.max(...cs.map(s=>+s.cutTo)),next:Math.max(from,...cs.map(s=>+(s.cutNext||0)))}; } }
+  if(dropPct&&!deload){ const base=Math.max(0,...sets.map(s=>parseFloat(s.w)||0)); sets.push({w:base>0?round5(base*(1-dropPct)):"",reps:"",done:false,drop:true}); }
   const req=e.requires||[]; const bandKind=req.includes("resistancebands")?"power":req.includes("hipbands")?"hip":null;
   const prevBand=(prev&&prev.band)?prev.band:null;
   if(bandKind) sets.forEach(s=>{ if(s.band==null) s.band=prevBand||null; });
@@ -2153,7 +2189,7 @@ function buildLoggable(e){
     const realReps=sets.filter(s=>!s.drop).map(s=>parseInt(s.reps,10)).filter(n=>isFinite(n)&&n>0);
     if(bwStation&&noLoadLogged&&realReps.length===sc.sets&&Math.max(...realReps)<lo){ const mn=Math.min(...realReps),mx=Math.max(...realReps); repLabelFinal=mn===mx?String(mn):(mn+"–"+mx); }
   }
-  return {id:e.id,name:exDisplayName(e),role:e.role,planSets,muscles:[...e.primary,...(e.secondary||[])],scheme:sc.sets+" × "+repLabelFinal,metric,scaledFrom,fatigueCut,startHint,
+  return {id:e.id,name:exDisplayName(e),role:e.role,planSets,muscles:[...e.primary,...(e.secondary||[])],scheme:sc.sets+" × "+repLabelFinal,metric,scaledFrom,fatigueCut,startHint,...(deload?{deload:true,deloadCut}:{}),
     rest:fmt(restSec),restSec,cue:exDisplayCue(e),tech:e._tech||null,smith:prefEquipActive(e),dropPct,unilateral:!!e.unilateral,barbell:isBarbellEx(e),landmine:(e.requires||[]).includes("landmine"),bandKind,band:prevBand,rpe:null,sets,
     _prev:prev?prev.sets.filter(s=>!s.drop).map(s=>({w:s.w,reps:s.reps})):null};
 }
@@ -2640,9 +2676,16 @@ function renderToday(){
   if(feat("deload")){ const dl=deloadCheck(); if(dl) html+=`<div class="panel backup-nudge" style="border-color:#5a4a36"><div><b style="color:var(--mid)">Deload hint</b><small>${esc(dl)}</small></div></div>`; }
   // v49 Training Coach: the weekly check-in reminder and the running block (not mid-workout)
   if(!STATE.current){ const now=Date.now();
-    if(checkinDue(now)) html+=`<div class="panel backup-nudge" style="border-color:var(--line2);flex-wrap:wrap"><div style="flex:1 1 180px"><b style="color:var(--ink)">Weekly check-in</b><small>Send your week to your coach in the Claude app, then paste the reply into Import from Claude.</small></div><div class="row" style="gap:6px"><button class="btn primary sm" data-action="coachcheckin">Check in</button><button class="btn ghost sm" data-action="coachskip">Not this week</button></div></div>`;
+    const card=(title,sub,btns)=>`<div class="panel backup-nudge" style="border-color:var(--line2);flex-wrap:wrap"><div style="flex:1 1 180px"><b style="color:var(--ink)">${title}</b><small>${sub}</small></div><div class="row" style="gap:6px">${btns}</div></div>`;
+    const pending=replyPending(now), due=!pending&&checkinDue(now);
+    // v50: once the check-in has gone out, the card asks for Claude's reply instead
+    if(pending) html+=card("Your coach's reply","Copy Claude's whole reply in the Claude app, then paste it here. You'll see every change before anything is applied.",`<button class="btn primary sm" data-action="coachimport">Paste reply</button><button class="btn ghost sm" data-action="coachreplyx">No changes</button>`);
+    else if(due) html+=card("Weekly check-in","Send your week to your coach in the Claude app, then paste the reply here.",`<button class="btn primary sm" data-action="coachcheckin">Check in</button><button class="btn ghost sm" data-action="coachskip">Not this week</button>`);
+    // v50: coach notes whose review date has arrived (the check-in covers them when it is due)
+    const dn=(pending||due)?[]:dueNotes(now);
+    if(dn.length) html+=card("Coach note"+(dn.length===1?"":"s")+" due for review",dn.slice(0,3).map(n=>"• "+esc(n.text)).join("<br>")+(dn.length>3?"<br>+ "+(dn.length-3)+" more":""),`<button class="btn primary sm" data-action="coachreview">Review with coach</button><button class="btn ghost sm" data-action="coachreviewlater">Later</button>`);
     const bl=coachSt().block; const bw=bl?blockWeek(bl,now):null;
-    if(bw&&!(bw.done&&bw.daysOver>13)) html+=`<div class="panel backup-nudge" style="border-color:var(--line2);padding-top:10px;padding-bottom:10px"><div style="font-size:13px;color:var(--muted);line-height:1.35"><b style="color:var(--ink);font-size:13px">${esc(bl.name)}</b> · ${esc(blockLine(bl,now))}${bw.deload?" — lighter sessions this week: ask your coach what to change":""}</div></div>`; }
+    if(bw&&!(bw.done&&bw.daysOver>13)) html+=`<div class="panel backup-nudge" style="border-color:var(--line2);padding-top:10px;padding-bottom:10px"><div style="font-size:13px;color:var(--muted);line-height:1.35"><b style="color:var(--ink);font-size:13px">${esc(bl.name)}</b> · ${esc(blockLine(bl,now))}${bw.deload?" — sessions are planned lighter this week (one set fewer, about 10% less weight)":""}</div></div>`; }
   // Was data-action="export", which on a phone only downloads into the phone's own
   // Downloads folder — the copy never leaves the device. Where the share sheet can take a
   // file (Android Chrome), send it there (pick Google Drive); otherwise download as before.
@@ -2754,6 +2797,7 @@ function renderExercise(ex,idx,editable,w,grouped){
   if(editable&&ex.scaledFrom) h+=`<div class="overload" style="color:var(--steel)">↓ last ${esc(String(ex.scaledFrom.w))}×${esc(String(ex.scaledFrom.reps))} — weight scaled for ${esc(ex.scheme.split("× ")[1]||"the new rep range")}</div>`;
   if(editable&&ex.startHint) h+=`<div class="overload" style="color:var(--steel)">First time — suggested start ${esc(String(ex.startHint.w))} lb, worked out from your ${esc(ex.startHint.fromName)}. Adjust if it feels off.</div>`;
   if(editable&&ex.fatigueCut) h+=`<div class="overload" style="color:var(--amber)">↓ ${esc((ex.fatigueCut.muscles||[]).join(" + ")||"This muscle")} still recovering — lighter today (${esc(String(ex.fatigueCut.to))} instead of ${esc(String(ex.fatigueCut.from))} lb). Next time: ${esc(String(ex.fatigueCut.next||ex.fatigueCut.from))} lb.</div>`;
+  else if(editable&&ex.deload) h+=`<div class="overload" style="color:var(--amber)">↓ Deload week — ${ex.deloadCut?`lighter today (${esc(String(ex.deloadCut.to))} instead of ${esc(String(ex.deloadCut.from))} lb) and one set fewer. Next week: ${esc(String(ex.deloadCut.next||ex.deloadCut.from))} lb.`:"one set fewer today."}</div>`;
   if(feat("notes")&&STATE.settings.exNotes[ex.id]) h+=`<div class="exnote">📌 ${esc(STATE.settings.exNotes[ex.id])}</div>`;
   { const base=exById(ex.id); if(feat("injury")&&base){ const hits=exInjuryHits(base); if(hits.length) h+=`<div class="injwarn">⚠ easy on the ${hits.map(a=>(INJ_AREAS.find(x=>x[0]===a)||[a,a])[1].toLowerCase()).join(" + ")}</div>`; } }
   if(ex.tech) h+=`<div class="ex-tech">▲ ${esc(ex.tech)}</div>`;
@@ -3376,7 +3420,7 @@ function coachSt(){ const s=STATE.settings; let c=s.coach; if(!c||typeof c!=="ob
   c.notes=notes;
   c.block=(c.block&&!coachBlockErrors(c.block,null).length)?normBlock(c.block):null; if(c.block) c.block.t=past(c.block.t);
   if(!Number.isInteger(c.checkinDay)||c.checkinDay<0||c.checkinDay>6) c.checkinDay=0;
-  c.lastCheckin=past(c.lastCheckin); c.lastSkip=past(c.lastSkip); c.blockEnded=past(c.blockEnded);
+  c.lastCheckin=past(c.lastCheckin); c.lastSkip=past(c.lastSkip); c.blockEnded=past(c.blockEnded); c.replyPending=past(c.replyPending); c.reviewSnooze=past(c.reviewSnooze);
   return c; }
 // Where today falls in a block: {before,inDays} | {wk,deload} | {done,daysOver}
 function blockWeek(b,now){ if(!b) return null; const st=parseYmd(b.start); if(st==null) return null;
@@ -3388,6 +3432,13 @@ function blockLine(b,now){ const w=blockWeek(b,now); if(!w) return "";
   if(w.before) return "starts "+shortDate(parseYmd(b.start))+" ("+w.inDays+" day"+(w.inDays===1?"":"s")+")";
   if(w.done) return "finished — ask your coach about the next block";
   return "week "+w.wk+" of "+b.weeks+(w.deload?" · deload week":""); }
+// v50: true during a running block's deload week — buildLoggable then plans lighter sessions.
+function deloadWeekNow(now){ if(!STATE.settings) return false; const b=coachSt().block; const w=b?blockWeek(b,now):null; return !!(w&&w.deload); }
+// v50: after a check-in was sent, Today asks for Claude's reply until it is imported or the
+// user says there were no changes (replyPending = when the check-in went out; 3 days max).
+function replyPending(now){ const c=coachSt(); return feat("coach")&&c.replyPending>0&&now-c.replyPending<3*DAY_MS; }
+// v50: coach notes whose review date has arrived (shown on Today unless snoozed today)
+function dueNotes(now){ const c=coachSt(); if(!feat("coach")||c.reviewSnooze>=dayStart(now)) return []; return c.notes.filter(n=>{ const r=n.review?parseYmd(n.review):null; return r!=null&&r<=dayStart(now); }); }
 // Due = the latest check-in day (today or earlier this week) has passed without a check-in.
 // A check-in up to 2 days early counts for that day (v49 QA: Saturday's check-in was asked
 // for again on Sunday).
@@ -3421,9 +3472,9 @@ function liftTrends(now,weeks){ const since=now-weeks*7*DAY_MS; const by={};
     if(pct<-5) status="down";
     out.push({id,n:ss.length,other:all.length-ss.length,first,last,pct,status,load:last.load,timed:last.timed}); });
   out.sort((a,b)=>b.n-a.n||b.last.date-a.last.date); out.notComparable=notComparable; return out; }
-// What the app will suggest next for a loaded lift (the same incFor() the workout card uses),
-// so the coach quotes the app's jump instead of a rule of thumb (v49 QA).
-function nextStepLb(id){ const e=exById(id); if(!e) return 5; return incFor({barbell:isBarbellEx(e),muscles:[...(e.primary||[]),...(e.secondary||[])]}); }
+// What the app will suggest next for a loaded lift (the same nextLoad() the workout card uses),
+// so the coach quotes the app's weight instead of a rule of thumb (v49 QA).
+function nextStepLb(id,base){ const e=exById(id); if(!e) return null; return nextLoad({id,barbell:isBarbellEx(e),muscles:[...(e.primary||[]),...(e.secondary||[])]},base); }
 // The numbers section of the brief. Worked out here, once, from the same functions the app uses.
 function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const real=STATE.workouts.filter(w=>w&&!w.ref&&Number.isFinite(w.date)); let t="";
   // strength and cardio counted apart: the plan's morning cardio slots are often done without
@@ -3443,11 +3494,11 @@ function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const r
   Object.keys(BALANCE_TARGETS).forEach(k=>{ const b=BALANCE_TARGETS[k]; const top=b.top.reduce((x,m)=>x+(v28[m]||0),0), bot=b.bottom.reduce((x,m)=>x+(v28[m]||0),0); if(!top&&!bot) return;
     const r=top/Math.max(1,bot); t+="  Balance "+k+": "+r.toFixed(2)+" (target "+b.range[0]+"–"+b.range[1]+") → "+(r<b.range[0]?"LOW":r>b.range[1]?"HIGH":"ok")+"\n"; });
   const tr=liftTrends(now,8);
-  t+="\nLifts, last 8 weeks (best set per session; est. max = weight × (1 + reps/30). Only sessions measured like the latest one are compared: same band, with or without added weight, a similar rep range. Lighter recovery days left out. \"next\" = the jump the app suggests when I reach the top of the rep range on every set):\n";
+  t+="\nLifts, last 8 weeks (best set per session; est. max = weight × (1 + reps/30). Only sessions measured like the latest one are compared: same band, with or without added weight, a similar rep range. Lighter recovery days left out. \"next\" = the weight the app suggests once I reach the top of the rep range on every set; bars move in small steps with my change plates):\n";
   if(!tr.length) t+="  not enough comparable sessions yet\n";
   const nmOf=id=>{ const e=exById(id); return e?exDisplayName(e):id; };
   tr.slice(0,18).forEach(x=>{ const lab=y=>{ if(y.timed) return (y.load?(+y.w)+" lb × ":"")+y.r+"s"; if(y.load) return (+y.w)+"×"+y.r; const bd=y.band&&y.bandKind?bandById(y.bandKind,y.band):null; return y.r+" reps"+(bd?" ("+bd.name+" band)":""); };
-    t+="  "+nmOf(x.id)+" ["+x.id+"]: "+x.n+" sessions · "+shortDate(x.first.date)+" "+lab(x.first)+" → "+shortDate(x.last.date)+" "+lab(x.last)+" · "+(x.load&&!x.timed?"est. max ":"")+(x.pct>=0?"+":"")+x.pct.toFixed(0)+"% · "+x.status.toUpperCase()+(x.load&&!x.timed?" · next +"+nextStepLb(x.id)+" lb":"")+(x.other?" ("+x.other+" other session"+(x.other===1?"":"s")+" not comparable)":"")+"\n"; });
+    t+="  "+nmOf(x.id)+" ["+x.id+"]: "+x.n+" sessions · "+shortDate(x.first.date)+" "+lab(x.first)+" → "+shortDate(x.last.date)+" "+lab(x.last)+" · "+(x.load&&!x.timed?"est. max ":"")+(x.pct>=0?"+":"")+x.pct.toFixed(0)+"% · "+x.status.toUpperCase()+(x.load&&!x.timed&&nextStepLb(x.id,x.last.w)?" · next "+nextStepLb(x.id,x.last.w)+" lb":"")+(x.other?" ("+x.other+" other session"+(x.other===1?"":"s")+" not comparable)":"")+"\n"; });
   if(tr.notComparable.length) t+="  Changed recently, nothing to compare yet (new band, added weight or a new rep range): "+tr.notComparable.map(nmOf).join(", ")+"\n";
   const sd=tr.filter(x=>x.status==="stalled"||x.status==="down"); if(sd.length) t+="  Stalled or down: "+sd.map(x=>nmOf(x.id)).join(", ")+"\n";
   const prs=[]; real.filter(w=>w.date>now-7*DAY_MS).forEach(w=>(Array.isArray(w.prs)?w.prs:[]).forEach(p=>{ if(p&&typeof p==="object") prs.push(String(p.name||"?")+" "+p.w+"×"+p.reps+" ("+shortDate(w.date)+")"); }));
@@ -3461,7 +3512,8 @@ function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const r
   return t; }
 // What each kind of brief asks for, so the user doesn't have to type the request.
 const COACH_ASKS={
-  checkin:"Weekly check-in. Using COACH'S NUMBERS and your coach notes: 1) how my week went, in 2–3 lines; 2) what is progressing and what has stalled; 3) at most 3 changes for next week, each with one line of why; 4) update your coach notes (add what we decide, remove what is done or out of date). If a training block is running, say where I am in it and whether it is on track.",
+  checkin:"Weekly check-in. Using COACH'S NUMBERS and your coach notes: 1) how my week went, in 2–3 lines; 2) what is progressing and what has stalled; 3) at most 3 changes for next week, each with one line of why; 4) update your coach notes (add what we decide, remove what is done or out of date, and review any marked DUE). If a training block is running, say where I am in it and whether it is on track.",
+  review:"Some coach notes are due for review (marked DUE). Go through them with me: what still applies, what changes and what is done. Update the notes (note_remove the old one and add a new note when something changes), and set a new review date where it helps.",
   debrief:"Debrief THE SESSION TO DEBRIEF: what went well, anything that looks off (missed reps, effort, a skipped exercise, my note), and the target for next time on its main lifts. Keep it short. Add a watch note only if something needs following up.",
   short:"I'm short on time today; I'll tell you how many minutes I have. If I've started, tell me which exercises and sets to keep and which to skip so I finish in time (I'll do it in the app). If I haven't started, give me a shorter workout as a workout action.",
   hurts:"Something hurts or feels off today; I'll tell you what. Adjust today's workout around it conservatively. If I've started, tell me what to swap or skip (I'll do it in the app); if I haven't, give me an adjusted workout as a workout action. Add a watch note so we follow up.",
@@ -3475,10 +3527,10 @@ const COACH_RULES=[
   "Keep replies short and phone-readable: what to do first, then why, in plain words.",
   "Weekly set targets and balance are my coaching standard (in COACH'S NUMBERS). Don't change them; point out when I'm off them.",
   "The app plans my sessions itself (each day's must-have exercises, pairing and order rules). Steer it with prefer/avoid, pin, ban, settings and the weekly plan. Build a workout only for a one-off or when I ask.",
-  "Progression is the app's: when I reach the top of the rep range on every set, the workout card suggests the next weight (the \"next +N lb\" step listed for each lift in COACH'S NUMBERS). Use those steps, not your own weight jumps. For a stalled lift, change reps, the exercise or the volume instead.",
+  "Progression is the app's: when I reach the top of the rep range on every set, the workout card suggests the next weight (the \"next N lb\" listed for each lift in COACH'S NUMBERS; bars go up about "+STEP_PCT.bar*100+"%, "+STEP_PCT.big*100+"% on squats and hinges, using my change plates). Use those weights, not your own jumps. For a stalled lift, change reps, the exercise or the volume instead.",
   "Never coach through sharp or worsening pain, numbness, or joint pain that changes how I move: swap or rest it, and tell me to see a doctor or physical therapist if it is severe or lasts more than a week. Normal muscle soreness is fine.",
   "Explain every change in your reply before it appears in the rackroll block. Ask me first before changing my goal, my weekly plan days or my banned exercises.",
-  "Training blocks: set one when we agree on a 4–8 week focus, with the deload week (usually the last). The app shows the week and the deload, but it does not lighten sessions by itself: in a deload week, tell me what to change or give me deload workouts.",
+  "Training blocks: set one when we agree on a 4–8 week focus, with the deload week (usually the last). In the deload week the app plans every exercise itself with one set fewer and about 10% less weight, then returns to the normal weights the week after, so don't send deload workouts unless I ask.",
   "If something in this brief looks wrong (a weight, missing sessions), say so instead of building on it."];
 function coachBrief(kind,opts){
   kind=hasOwnKey(COACH_ASKS,kind)?kind:"general"; opts=opts||{};
@@ -3696,6 +3748,7 @@ function coachApply(plan){
     plan.changes.filter(c=>c.kind!=="custom"&&c.kind!=="remove_custom"&&c.kind!=="note_remove").forEach(c=>c.apply());
   }catch(err){ const b=JSON.parse(snap); STATE.settings=b.settings; STATE.templates=b.templates; STATE.current=b.current; mergeCustomExercises();
     return {ok:false,error:(err&&err.message)||String(err)}; }
+  coachSt().replyPending=0; // v50: Claude's reply arrived — the Today "paste the reply" card goes away
   pSet(); pTpl(); pCur(); return {ok:true};
 }
 // Returns true when the brief left the app (shared or copied). A check-in counts as done only then:
@@ -3703,7 +3756,8 @@ function coachApply(plan){
 async function coachExport(kind,opts){ let t; try{ t=coachBrief(kind,opts); }catch(err){ toast("Couldn’t build the coach brief: "+((err&&err.message)||err)); return false; } let sent=false;
   try{ if(navigator.share){ await navigator.share({title:"Rack & Roll coach brief",text:t}); sent=true; } }catch(e){ if(e&&e.name==="AbortError") return false; }
   if(!sent){ if(copyText(t)){ toast("Coach brief copied — paste it into Claude"); sent=true; } else { toast("Couldn’t share or copy the brief"); return false; } }
-  if(kind==="checkin"){ coachSt().lastCheckin=Date.now(); pSet(); render(); }
+  if(kind==="checkin"){ const c=coachSt(); c.lastCheckin=Date.now(); c.replyPending=c.lastCheckin; pSet(); render(); }
+  if(kind==="review"){ coachSt().reviewSnooze=Date.now(); pSet(); render(); }
   if(kind==="debrief"){ UI.debriefFor=null; if(STATE.tab==="log") renderLog(); }
   return true; }
 // "Ask Claude about this workout": pick what you need, so the brief carries the request.
@@ -4054,6 +4108,9 @@ view.addEventListener("click",e=>{
   if(a==="sharebk"){ doBackup({}); return; }
   if(a==="coachexport"){ coachExport("general"); return; }
   if(a==="coachcheckin"){ coachExport("checkin"); return; }
+  if(a==="coachreplyx"){ coachSt().replyPending=0; pSet(); renderToday(); return; }
+  if(a==="coachreview"){ coachExport("review"); return; }
+  if(a==="coachreviewlater"){ coachSt().reviewSnooze=Date.now(); pSet(); renderToday(); return; }
   if(a==="coachskip"){ coachSt().lastSkip=Date.now(); pSet(); renderToday(); toast("Check-in skipped this week"); return; }
   if(a==="coachaskmenu"){ openCoachAsk(); return; }
   if(a==="coachdebrief"){ const w=STATE.workouts.filter(x=>!x.ref)[+act.dataset.i]; if(w) coachExport("debrief",{w}); return; }
