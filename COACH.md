@@ -55,7 +55,7 @@ The weekly reminder and the debrief offer can be turned off: Setup → Features 
 | Action | What it does |
 |---|---|
 | `workout` | Load a workout now, or save it to My Workouts (`"save": true`). A workout that already has logged sets is never replaced; Claude's is saved instead. It can carry a cardio `finisher` (for example 6 sled sprints after Lower). |
-| `cardio` | A cardio or conditioning session Claude designs: up to 8 blocks from your cardio drills (bike, SkiErg, sled, carries, kettlebell and dumbbell drills, complexes, burpees), each with Claude's target (e.g. "10 × 40s hard / 80s easy") and the rounds you log. Loaded as today's session or saved to My Workouts, with the same rules as a workout. Only drills your switched-on gear allows and you haven't banned; 10–90 minutes. |
+| `cardio` | A cardio or conditioning session Claude designs: up to 8 blocks from your cardio drills (bike, SkiErg, sled, carries, kettlebell and dumbbell drills, complexes, burpees), each with Claude's target (e.g. "10 × 40s hard / 80s easy") and the rounds you log. Loaded as today's session (the app asks before replacing an unfinished one) or saved to My Workouts with `"save": true` (how the coach sends next week's sessions), with the same rules as a workout. Only drills your switched-on gear allows and you haven't banned; 10–90 minutes. |
 | `ban` / `unban` | Never / again allow an exercise. |
 | `pin` / `unpin` | Always include an exercise when it fits (built-in exercises only). |
 | `prefer` / `avoid` / `neutral` | Make an exercise come up more, less, or normally (built-in exercises only). |

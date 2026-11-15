@@ -18,9 +18,16 @@ WHAT: v51 draft: appended "// v51: sled lengths ..." mid-line in condRounds; it 
      afterwards) while 17:06 was logged in the block; caught on the real backup, not in tests.
 WHY: edited a long one-line function as if the comment ended the statement; trusted the
      timer field without looking at real sessions (same root as used-approx-not-authoritative-field)
+     Same build: a sed edit in Git Bash turned "\\n" into a real line break inside a test string
+     (shell-mangled-code again), and an unescaped "save":true inside a double-quoted JS string.
+     Independent QA then found 17 more (cardio load skipped the replace question, a cardio id
+     in a workout's groups lost the whole reply, stale prefill weight, preview/apply mismatches,
+     "try heavier" after a rep-range change, numbers mislabeling intervals/metcons).
 RESULT: caught by the suite (3 fails) and the real-backup brief check before shipping
 FIX: inside a line, use /* */ or put the comment on its own line; after any comment edit, read
-     the whole line back. For any duration/total, look at real sessions' fields first.
+     the whole line back. For any duration/total, look at real sessions' fields first. Edit
+     code only with the Edit tool. A new action that loads a workout: grep every place that
+     checks kind==="workout" (confirm, tab switch, one-load rule) and include it.
 
 ---
 TAG: computed-weight-not-checked-loadable

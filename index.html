@@ -1319,6 +1319,9 @@ function buildCond(c,duration){ const m=COND_META[c.id]||{}; const fields=m.fiel
     if(psets&&psets.length){ const src=psets[i]||psets[psets.length-1];
       if(src){ if(src.w!=null) s.w=src.w; (fields||[]).forEach(f=>{ if(src.vals&&src.vals[f.k]!=null&&src.vals[f.k]!=="") s.vals[f.k]=src.vals[f.k]; }); } }
     sets.push(s); }
+  // v51 QA: the load comes from the NEWEST logged block of this drill, also a coach/app session block
+  // (when the newest is the instance prefilled above, its per-set weights stay as they were)
+  if(m.weighted){ const nl=lastCondLoadOf(c.id); if(nl&&nl.item!==prev) sets.forEach(s=>{ s.w=nl.w; }); }
   return {id:c.id,name:c.name,proto,muscles:c.muscles,weighted:!!m.weighted,loadCap:m.loadCap||null,fields,sets}; }
 function barWeightFor(e){
   if(e&&UI.plateBar[e.id]!=null) return UI.plateBar[e.id];
@@ -1555,6 +1558,10 @@ function overloadHint(ex){
   // v47: last time was a one-day worn-muscle cut at the lighter weight — today's plan already
   // returns to the normal weight, so don't also stack "+5/+10 lb" on the cut number.
   if(done.some(s=>s.cutFrom!=null&&parseFloat(s.w)===parseFloat(s.cutTo))) return null;
+  // v51 (QA): the rep range changed since last time (a block's ranges, a goal change): today's
+  // weight is already rescaled for it, and last time's reps say nothing about the new top
+  const rngOf=x=>String(String((x&&x.scheme)||"").split("× ")[1]||"").trim();
+  if(ex.scaledFrom||(rngOf(prev)&&rngOf(ex)&&rngOf(prev)!==rngOf(ex))) return null;
   const top=parseTopReps(ex.scheme); if(!top) return null;
   const rs=done.map(s=>parseFloat(s.reps)).filter(r=>r>0); if(rs.length<2||!rs.every(r=>r>=top)) return null;
   if(ex.bandKind) return {text:`Cleared ${top}+ reps every set last time — size down a band to make it harder.`};
@@ -2490,7 +2497,7 @@ document.getElementById("modal").addEventListener("click",e=>{ const m=e.current
   if(a==="coachclose"){ COACH_PENDING=null; m.classList.remove("show"); return; }
   if(a==="coachask"){ const k=ac.dataset.k; m.classList.remove("show"); coachExport(hasOwnKey(COACH_ASKS,k)?k:"question"); return; }
   if(a==="coachapply"){ const plan=COACH_PENDING; if(!plan||!plan.changes.length) return;
-    const loaded=plan.changes.some(c=>c.kind==="workout"&&c.load);
+    const loaded=plan.changes.some(c=>(c.kind==="workout"||c.kind==="cardio")&&c.load); // v51 QA: a cardio session replaces today's too
     // v48 (QA): answering "no" keeps the preview and its Apply button working (v47 had
     // already cleared the pending changes, leaving a dead button)
     if(loaded&&STATE.current&&!confirm("Replace today's unfinished workout with Claude's?")) return;
@@ -3370,19 +3377,29 @@ function coachCardioBlocks(list,label,owned,blocked,skipped){ const out=[]; if(l
     if(!exAvailable(c,owned)){ skipped.push(where+": no gear switched on for "+c.name+"."); return; }
     if(blocked.has(c.id)){ skipped.push(where+": "+c.name+" is banned."); return; }
     if(b.rounds!=null&&!(Number.isInteger(b.rounds)&&b.rounds>=1&&b.rounds<=30)){ skipped.push(where+" ("+c.name+"): rounds must be a whole number from 1 to 30."); return; }
-    if(b.min!=null&&!(typeof b.min==="number"&&b.min>0&&b.min<=120)){ skipped.push(where+" ("+c.name+"): min must be 1–120 minutes."); return; }
+    if(b.min!=null&&!(typeof b.min==="number"&&Math.round(b.min)>=1&&b.min<=120)){ skipped.push(where+" ("+c.name+"): min must be 1–120 minutes."); return; } // v51 QA: 0.3 rounded to 0 silently
     const target=noteText(typeof b.target==="string"?b.target:"").slice(0,120)||c.proto[30];
     out.push({c,name:noteText(typeof b.name==="string"?b.name:"").slice(0,40)||c.name,target,rounds:b.rounds!=null?b.rounds:condRounds(target),min:b.min!=null?Math.round(b.min):null}); });
   return out; }
+// How a block reads in the preview: rounds shown when they differ from the count in the target (v51 QA)
+function cardioBlockDesc(x){ return x.name+" ("+x.target+(x.rounds!==condRounds(x.target)?", "+x.rounds+" round"+(x.rounds===1?"":"s")+" to log":"")+")"; }
+// v51 QA: the newest weight logged for a drill, in the app's own blocks (id) or app/coach session
+// blocks (base) — lastCond() sees only the first kind, so an older weight came back.
+function lastCondLoadOf(drill){ for(const w of STATE.workouts){ if(!w||w.ref) continue;
+    for(const x of (Array.isArray(w.conditioning)?w.conditioning:[])){ if(!x||(x.id!==drill&&x.base!==drill)) continue;
+      const ss=(Array.isArray(x.sets)?x.sets:[]).filter(s=>s&&s.done&&parseFloat(s.w)>0); if(ss.length) return {item:x,w:String(ss[ss.length-1].w)}; } }
+  return null; }
+function lastCondLoad(drill){ const r=lastCondLoadOf(drill); return r?r.w:""; }
 // A cardio block as the Today card logs it: like the app's own machine sessions (a unique id, the
 // library drill as base), so two blocks of one drill (warm-up and steady) stay separate.
 let CARDIO_SEQ=0;
 function coachCondBlock(sp){ const m=COND_META[sp.c.id]||{}; const fields=(m.fields||[{k:"result",l:"Result"}]).map(f=>Object.assign({},f));
   return {id:"cc_"+Date.now()+"_"+(CARDIO_SEQ++)+"_"+Math.floor(Math.random()*999),base:sp.c.id,custom:true,name:sp.name,proto:sp.target,rounds:sp.rounds,estMin:sp.min,muscles:(sp.c.muscles||["cond"]).slice(),weighted:!!m.weighted,loadCap:m.loadCap||null,fields}; }
-function condBlockSets(c,n){ const sets=[]; let lw="";
-  if(c.weighted){ const prev=lastCond(c.base)||STATE.workouts.reduce((a,w)=>a||(w.ref?null:(w.conditioning||[]).find(x=>x&&x.base===c.base&&(x.sets||[]).some(s=>s&&s.done&&s.w))),null);
-    const ps=prev?(prev.sets||[]).filter(s=>s&&s.done&&s.w):[]; if(ps.length) lw=String(ps[ps.length-1].w); }
+function condBlockSets(c,n){ const sets=[]; const lw=c.weighted?lastCondLoad(c.base||c.id):"";
   for(let i=0;i<n;i++){ const s=mkCondSet(c.fields); s.w=lw; sets.push(s); } return sets; }
+// Today's workout has work that would be lost if replaced: a ticked set, a ticked cardio round, or a note.
+// (v48 QA rule for Claude's imports; v51 QA: My Workouts uses it too.)
+function hasLoggedWork(cur){ return !!(cur&&((cur.exercises||[]).some(e=>e&&(e.sets||[]).some(x=>x&&x.done))||(cur.conditioning||[]).some(c=>c&&(c.done||(c.sets||[]).some(x=>x&&x.done)))||String(cur.note||"").trim())); }
 // Load a saved workout (My Workouts) as today's. v51: a function (was inline in the click handler) so
 // tests reach it; cardio blocks keep their rounds and the cardio / hard-day / metcon flags come along.
 function loadTemplate(t){ const exercises=(t.items||[]).map(id=>{ const ex=exById(id); return ex?buildLoggable(ex):null; }).filter(Boolean); const have=new Set(exercises.map(e=>e.id));
@@ -3392,7 +3409,8 @@ function loadTemplate(t){ const exercises=(t.items||[]).map(id=>{ const ex=exByI
   normalizeGroupSets(STATE.current); pCur(); }
 // The session's focus when Claude leaves it out: the one machine all blocks use, else Metcon.
 function cardioFocusOf(specs){ const f=specs.map(sp=>{ const r=sp.c.requires||[]; return r.includes("echobike")?"bike":r.includes("skierg")?"ski":r.includes("sled")?"sledS":sp.c.id==="ruck"?"ruck":"metcon"; });
-  return f.every(x=>x===f[0])?f[0]:"metcon"; }
+  // v51 QA: machines only (bike + SkiErg) stays a machine session (the first one's), not a Metcon circuit
+  return f.every(x=>x===f[0])?f[0]:f.every(x=>x!=="metcon")?f[0]:"metcon"; }
 function knownCaps(){ const s=new Set(); DEFAULT_EQUIPMENT.concat(STATE.equipment||[]).forEach(x=>(x.caps||[]).forEach(c=>s.add(c))); return s; }
 // custom exercises live in STATE.settings.customExercises (so backups carry them) and are
 // merged into EXERCISES. They are flagged custom:true and never enter the generator or the
@@ -3559,30 +3577,38 @@ function nextStepLb(id,base){ const e=exById(id); if(!e) return null; return nex
 // v51: the cardio part of COACH'S NUMBERS — how much, how hard, and each drill's logged results over
 // 8 weeks (per session: rounds done and the totals of what was logged, so the coach can recommend
 // cardio from what I actually did). Blocks are grouped by their library drill (base for app/coach blocks).
-function cardioNumbers(real,now,isC){ let t="";
-  const c28=real.filter(w=>w.date>now-28*DAY_MS&&isC(w)); const hard=c28.filter(w=>w.hardDay).length;
+// v51 QA: a malformed old session (conditioning or sets not a list) no longer breaks the brief; dates
+// after now (wrong clock) aren't counted; a metcon counts as hard; app/coach blocks are listed by drill
+// AND block name (Warm-up / Intervals / Steady), interval blocks under the interval drill.
+const arrOf=x=>Array.isArray(x)?x:[];
+function cardioKey(c){ let d=String(c.base||c.id||""); if(!d) return null; const nm=typeof c.name==="string"?c.name.trim():"";
+  if(c.base&&/interval/i.test(nm)&&/_ss$/.test(d)&&exById(d.replace(/_ss$/,"_int"))) d=d.replace(/_ss$/,"_int");
+  const e=exById(d); const dn=e?e.name:d; return {key:d+(c.base&&nm&&nm!==dn?"|"+nm:""),drill:d,label:dn+(c.base&&nm&&nm!==dn?" — "+nm:"")}; }
+function cardioNumbers(real,now,isC){ let t=""; real=real.filter(w=>w.date<=now);
+  const c28=real.filter(w=>w.date>now-28*DAY_MS&&isC(w)); const hard=c28.filter(w=>w.hardDay||w.metcon).length;
   // minutes: the time logged in the blocks or the app's timer, whichever is longer (the timer reads
   // 8 s for a session logged afterwards — real backup, Oct 13); the planned length if neither reaches a minute
-  const loggedSec=w=>(w.conditioning||[]).reduce((a,c)=>a+(c&&Array.isArray(c.sets)?c.sets.reduce((b,s)=>{ const v=s&&s.done&&s.vals?parseSmartTime(s.vals.time):null; return b+(v||0); },0):0),0);
+  const loggedSec=w=>arrOf(w.conditioning).reduce((a,c)=>a+(c?arrOf(c.sets).reduce((b,s)=>{ const v=s&&s.done&&s.vals&&typeof s.vals==="object"?parseSmartTime(s.vals.time):null; return b+(v||0); },0):0),0);
   const mins=c28.reduce((a,w)=>{ const sec=Math.max(loggedSec(w),w.actualSec>0?w.actualSec:0); return a+(sec>=60?sec/60:(+w.duration||0)); },0);
-  const fin=real.filter(w=>w.date>now-28*DAY_MS&&!isC(w)&&(w.conditioning||[]).some(c=>c&&(c.sets||[]).some(s=>s&&s.done))).length;
-  t+="Cardio sessions, last 4 weeks: "+c28.length+(c28.length?" ("+hard+" hard/interval, "+(c28.length-hard)+" steady), about "+Math.round(mins)+" min (logged time; the planned length where none was logged)":"")+". Lifting sessions with cardio logged after the lifting: "+fin+".\n";
-  const by={};
+  const fin=real.filter(w=>w.date>now-28*DAY_MS&&!isC(w)&&arrOf(w.conditioning).some(c=>c&&arrOf(c.sets).some(s=>s&&s.done))).length;
+  t+="Cardio sessions, last 4 weeks: "+c28.length+(c28.length?" ("+hard+" hard: intervals or metcon, "+(c28.length-hard)+" steady), about "+Math.round(mins)+" min (logged time; the planned length where none was logged)":"")+". Lifting sessions with cardio logged after the lifting: "+fin+".\n";
+  const by={}, labels={};
   real.filter(w=>w.date>now-56*DAY_MS).forEach(w=>{ const per={};
-    (w.conditioning||[]).forEach(c=>{ if(!c||typeof c!=="object") return; const key=String(c.base||c.id||""); const done=(Array.isArray(c.sets)?c.sets:[]).filter(s=>s&&s.done); if(!key||!done.length) return;
+    arrOf(w.conditioning).forEach(c=>{ if(!c||typeof c!=="object") return; const ck=cardioKey(c); const done=arrOf(c.sets).filter(s=>s&&s.done); if(!ck||!done.length) return;
+      const key=ck.key; labels[key]=ck.label+" ["+ck.drill+"]";
       const p=per[key]=per[key]||{date:w.date,rounds:0,w:0,tot:{},lab:{}}; p.rounds+=done.length;
-      (Array.isArray(c.fields)?c.fields:[]).forEach(f=>{ if(f&&f.k) p.lab[f.k]=String(f.l||f.k); });
+      arrOf(c.fields).forEach(f=>{ if(f&&f.k) p.lab[f.k]=String(f.l||f.k); });
       done.forEach(s=>{ const lw=parseFloat(s.w); if(lw>p.w) p.w=lw;
         Object.keys(s.vals&&typeof s.vals==="object"?s.vals:{}).forEach(k=>{ const v=s.vals[k]; if(v==null||v==="") return;
           if(k==="time"){ const sec=parseSmartTime(v); if(sec!=null) p.tot.time=(p.tot.time||0)+sec; }
           else{ const n=parseFloat(v); if(!(isFinite(n)&&n>0)) return; if(k==="level") p.tot.level=Math.max(p.tot.level||0,n); else p.tot[k]=(p.tot[k]||0)+n; } }); }); });
     Object.keys(per).forEach(k=>(by[k]=by[k]||[]).push(per[k])); });
   const keys=Object.keys(by).sort((a,b)=>by[b].length-by[a].length);
-  t+="Cardio by drill, last 8 weeks (per session: rounds done and the totals I logged; the plan changes between sessions, so read them with the targets in MY LAST SESSIONS):\n";
+  t+="Cardio by drill and block, last 8 weeks (per session: rows I ticked done and the totals I logged; the plan changes between sessions, so read them with the targets in MY LAST SESSIONS):\n";
   if(!keys.length) t+="  no cardio logged in the app yet\n";
-  const lab=p=>p.rounds+" round"+(p.rounds===1?"":"s")+(p.w?" @ "+p.w+" lb":"")+Object.keys(p.tot).map(k=>", "+(k==="time"?"time "+fmtSmartTime(Math.round(p.tot.time)):(p.lab[k]||k).toLowerCase()+" "+(Math.round(p.tot[k]*100)/100))).join("");
-  keys.slice(0,12).forEach(k=>{ const xs=by[k].sort((a,b)=>a.date-b.date), f=xs[0], l=xs[xs.length-1]; const e=exById(k);
-    t+="  "+(e?e.name:k)+" ["+k+"]: "+xs.length+" session"+(xs.length===1?"":"s")+" · "+(xs.length>1?shortDate(f.date)+" "+lab(f)+" → ":"")+shortDate(l.date)+" "+lab(l)+"\n"; });
+  const lab=p=>p.rounds+" row"+(p.rounds===1?"":"s")+" done"+(p.w?" @ "+p.w+" lb":"")+Object.keys(p.tot).map(k=>", "+(k==="time"?"time "+fmtSmartTime(Math.round(p.tot.time)):(p.lab[k]||k).toLowerCase()+" "+(Math.round(p.tot[k]*100)/100))).join("");
+  keys.slice(0,14).forEach(k=>{ const xs=by[k].sort((a,b)=>a.date-b.date), f=xs[0], l=xs[xs.length-1];
+    t+="  "+labels[k]+": "+xs.length+" session"+(xs.length===1?"":"s")+" · "+(xs.length>1?shortDate(f.date)+" "+lab(f)+" → ":"")+shortDate(l.date)+" "+lab(l)+"\n"; });
   return t; }
 // The numbers section of the brief. Worked out here, once, from the same functions the app uses.
 function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const real=STATE.workouts.filter(w=>w&&!w.ref&&Number.isFinite(w.date)); let t="";
@@ -3607,8 +3633,13 @@ function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const r
   t+="\nLifts, last 8 weeks (best set per session; est. max = weight × (1 + reps/30). Only sessions measured like the latest one are compared: same band, with or without added weight, a similar rep range. Lighter recovery days left out. \"next\" = the weight the app suggests once I reach the top of the rep range on every set; bars move in small steps with my change plates):\n";
   if(!tr.length) t+="  not enough comparable sessions yet\n";
   const nmOf=id=>{ const e=exById(id); return e?exDisplayName(e):id; };
+  // v51 QA: when the planned rep range changed since the last session (a block's ranges, a goal change),
+  // "next" from the old reps is wrong: say what today's card plans instead (the app rescales the weight)
+  const rangeNow=id=>{ const e=exById(id); if(!e||e.metric==="time"||e.metric==="carry") return null; const last=lastRealSession(id); const was=last?String(String(last.scheme||"").split("× ")[1]||"").trim():"";
+    if(!was) return null; let card=null; try{ card=buildLoggable(e); }catch(err){ return null; } const nowR=String(String(card.scheme||"").split("× ")[1]||"").trim();
+    return nowR&&nowR!==was?{r:nowR,w:card.sets&&card.sets[0]?card.sets[0].w:""}:null; };
   tr.slice(0,18).forEach(x=>{ const lab=y=>{ if(y.timed) return (y.load?(+y.w)+" lb × ":"")+y.r+"s"; if(y.load) return (+y.w)+"×"+y.r; const bd=y.band&&y.bandKind?bandById(y.bandKind,y.band):null; return y.r+" reps"+(bd?" ("+bd.name+" band)":""); };
-    t+="  "+nmOf(x.id)+" ["+x.id+"]: "+x.n+" sessions · "+shortDate(x.first.date)+" "+lab(x.first)+" → "+shortDate(x.last.date)+" "+lab(x.last)+" · "+(x.load&&!x.timed?"est. max ":"")+(x.pct>=0?"+":"")+x.pct.toFixed(0)+"% · "+x.status.toUpperCase()+(x.load&&!x.timed&&nextStepLb(x.id,x.last.w)?" · next "+nextStepLb(x.id,x.last.w)+" lb":"")+(x.other?" ("+x.other+" other session"+(x.other===1?"":"s")+" not comparable)":"")+"\n"; });
+    t+="  "+nmOf(x.id)+" ["+x.id+"]: "+x.n+" sessions · "+shortDate(x.first.date)+" "+lab(x.first)+" → "+shortDate(x.last.date)+" "+lab(x.last)+" · "+(x.load&&!x.timed?"est. max ":"")+(x.pct>=0?"+":"")+x.pct.toFixed(0)+"% · "+x.status.toUpperCase()+(()=>{ if(!x.load||x.timed) return ""; const rn=rangeNow(x.id); if(rn) return " · rep range now "+rn.r+": today's card plans "+(rn.w?rn.w+" lb":"no weight yet")+" (rescaled)"; const nx=nextStepLb(x.id,x.last.w); return nx?" · next "+nx+" lb":""; })()+(x.other?" ("+x.other+" other session"+(x.other===1?"":"s")+" not comparable)":"")+"\n"; });
   if(tr.notComparable.length) t+="  Changed recently, nothing to compare yet (new band, added weight or a new rep range): "+tr.notComparable.map(nmOf).join(", ")+"\n";
   const sd=tr.filter(x=>x.status==="stalled"||x.status==="down"); if(sd.length) t+="  Stalled or down: "+sd.map(x=>nmOf(x.id)).join(", ")+"\n";
   const prs=[]; real.filter(w=>w.date>now-7*DAY_MS).forEach(w=>(Array.isArray(w.prs)?w.prs:[]).forEach(p=>{ if(p&&typeof p==="object") prs.push(String(p.name||"?")+" "+p.w+"×"+p.reps+" ("+shortDate(w.date)+")"); }));
@@ -3622,7 +3653,7 @@ function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const r
   return t; }
 // What each kind of brief asks for, so the user doesn't have to type the request.
 const COACH_ASKS={
-  checkin:"Weekly check-in. Using COACH'S NUMBERS and your coach notes: 1) how my week went, in 2–3 lines; 2) what is progressing and what has stalled; 3) at most 3 changes for next week, each with one line of why; 4) my cardio for next week: which days, how hard and how long (as cardio actions or plan changes if it should differ from what the app builds); 5) update your coach notes (add what we decide, remove what is done or out of date). For every note marked DUE do exactly one: note_review with a new date if it still applies, note_remove if it is done, or note_remove plus a new note if it changed; a DUE note left alone shows on my Today screen every day. If a training block is running, say where I am in it and whether it is on track.",
+  checkin:"Weekly check-in. Using COACH'S NUMBERS and your coach notes: 1) how my week went, in 2–3 lines; 2) what is progressing and what has stalled; 3) at most 3 changes for next week, each with one line of why; 4) my cardio for next week: which days, how hard and how long (plan changes, or cardio actions with \"save\":true so they go to My Workouts for those days — without it a cardio action replaces today's workout); 5) update your coach notes (add what we decide, remove what is done or out of date). For every note marked DUE do exactly one: note_review with a new date if it still applies, note_remove if it is done, or note_remove plus a new note if it changed; a DUE note left alone shows on my Today screen every day. If a training block is running, say where I am in it and whether it is on track.",
   review:"Some coach notes are due for review (marked DUE). Go through them with me: what still applies, what changes and what is done. For every DUE note do exactly one: note_review with a new date if it still applies, note_remove if it is done, or note_remove plus a new note if it changed. A DUE note left alone shows on my Today screen every day.",
   debrief:"Debrief THE SESSION TO DEBRIEF: what went well, anything that looks off (missed reps, effort, a skipped exercise, my note), and the target for next time on its main lifts. Keep it short. Add a watch note only if something needs following up.",
   short:"I'm short on time today; I'll tell you how many minutes I have. If I've started, tell me which exercises and sets to keep and which to skip so I finish in time (I'll do it in the app). If I haven't started, give me a shorter workout as a workout action.",
@@ -3641,7 +3672,7 @@ const COACH_RULES=[
   "Never coach through sharp or worsening pain, numbness, or joint pain that changes how I move: swap or rest it, and tell me to see a doctor or physical therapist if it is severe or lasts more than a week. Normal muscle soreness is fine.",
   "Explain every change in your reply before it appears in the rackroll block. Ask me first before changing my goal, my weekly plan days or my banned exercises.",
   "Training blocks: set one when we agree on a 4–8 week focus, with the deload week (usually the last). A block can also set the rep ranges the app plans while it runs (reps); the app adjusts the weights to them. In the deload week the app plans every exercise itself with one set fewer (never under 2) and about 10% less weight (on dumbbells, kettlebells and the vest: the next lighter one I own if it is within about 20%, otherwise the same weight), no drop sets, then returns to the normal weights the week after, so don't send deload workouts unless I ask.",
-  "Coach my cardio too: recommend sessions that fit my goal, my recovery and my lifting days (keep hard intervals off the day before Lower and away from sore legs), using the cardio numbers and CARDIO I CAN DO. Steer the weekly AM cardio with the plan action; send a cardio action (or a workout finisher) when you want a specific session.",
+  "Coach my cardio too: recommend sessions that fit my goal, my recovery and my lifting days (keep hard intervals off the day before Lower and away from sore legs), using the cardio numbers and CARDIO I CAN DO. Steer the weekly AM cardio with the plan action; send a cardio action (or a workout finisher) when you want a specific session: \"save\":true for another day (it goes to My Workouts), \"save\":false only for today.",
   "You can recommend a new exercise, but you can't add it: the app's developer checks each one first. Use an \"App request: new exercise\" section in your reply (see HOW TO HELP ME).",
   "If something in this brief looks wrong (a weight, missing sessions), say so instead of building on it."];
 function coachBrief(kind,opts){
@@ -3687,7 +3718,9 @@ function coachBrief(kind,opts){
   t+="Last check-in: "+(c.lastCheckin?shortDate(c.lastCheckin):"none yet")+".\n\n";
   t+="== MY SETUP ==\n";
   t+="Goal: "+G.name+" — "+(G.blurb||"")+"\n";
-  t+="Planned now (sets × reps, rest): "+BLOCK_REP_ROLES.map(k=>{ const sc=schemeFor(k); return k+" "+sc.sets+" × "+sc.reps+", "+sc.rest; }).join(" · ")+"\n";
+  // v51 QA: matches the cards — the deload week's set cut, and the lifts the app keeps at fixed reps
+  { const dl=deloadWeekNow(now); t+="Planned now (sets × reps, rest): "+BLOCK_REP_ROLES.map(k=>{ const sc=schemeFor(k); return k+" "+(dl?Math.max(2,sc.sets-1):sc.sets)+" × "+sc.reps+", "+sc.rest; }).join(" · ")+(dl?" (deload week: one set fewer, never under 2)":"")
+      +(G.straight?". Always 10–15 reps on this goal: "+[...STRONG_HIGHREP].map(nm).join(", "):"")+(Object.keys(EX_SET_CAP).length?". Capped sets: "+Object.keys(EX_SET_CAP).map(id=>nm(id)+" "+EX_SET_CAP[id]).join(", "):"")+"\n"; }
   t+="Session length (what the app will build): Push "+resolvedDuration("push")+" min, Pull "+resolvedDuration("pull")+" min, Lower "+resolvedDuration("lower")+" min. Style: "+(G.circuit?"circuits (set by goal)":G.straight?"straight sets (set by goal)":s.mode)+". Experience: "+(s.experience||"?")+".\n";
   t+="Bike intervals "+(s.bikeWork||40)+"s work / "+(s.bikeRest||80)+"s rest; SkiErg "+(s.skiWork||30)+"s / "+(s.skiRest||30)+"s.\n";
   if(feat("planner")){ t+="Weekly plan:\n"; COACH_DAYS.forEach((d,i)=>{ const p=(s.plan||{})[i]||{}; if(p.am||p.pm) t+="  "+d+": "+(p.am?"AM "+((FOCI[p.am]||{}).name||p.am):"")+(p.am&&p.pm?" · ":"")+(p.pm?"PM "+((FOCI[p.pm]||{}).name||p.pm):"")+"\n"; }); }
@@ -3775,12 +3808,12 @@ function coachPlan(d){
   // second "load" in the same reply is saved instead (v47 loaded both and lost the first).
   // v51: shared by the workout and cardio actions.
   const cur=STATE.current;
-  const progress=!!(cur&&((cur.exercises||[]).some(e=>(e.sets||[]).some(x=>x.done))||(cur.conditioning||[]).some(c=>c.done||(c.sets||[]).some(x=>x.done))||String(cur.note||"").trim()));
+  const progress=hasLoggedWork(cur);
   const loadSlot=a=>{ const second=a.save!==true&&!progress&&out.changes.some(c=>(c.kind==="workout"||c.kind==="cardio")&&c.load); const save=a.save===true||progress||second;
     return {save,why:progress&&a.save!==true?" (saved, not loaded: today's workout already has logged work)":second?" (saved: only one workout can be loaded)":(!save&&cur?" (replaces today's unfinished workout)":"")}; };
   // bans as they will be after this reply (a cardio drill banned or unbanned in the same reply)
   const blockedNow=new Set(s.blocked||[]);
-  acts.forEach(a=>{ if(a&&(a.do==="ban"||a.do==="unban")&&Array.isArray(a.ids)) a.ids.slice(0,200).forEach(id=>{ if(typeof id==="string"){ if(a.do==="ban") blockedNow.add(id); else blockedNow.delete(id); } }); });
+  acts.forEach(a=>{ if(a&&(a.do==="ban"||a.do==="unban"||a.do==="pin")&&Array.isArray(a.ids)) a.ids.slice(0,200).forEach(id=>{ if(typeof id==="string"){ if(a.do==="ban") blockedNow.add(id); else blockedNow.delete(id); } }); }); // v51 QA: pin unbans too
   acts.forEach(a=>{
     if(!a||typeof a!=="object"){ out.skipped.push("An action that isn't an object."); return; }
     const kind=a.do;
@@ -3847,18 +3880,20 @@ function coachPlan(d){
       const focus=COACH_FOCI.includes(a.focus)?a.focus:null; if(!focus){ out.skipped.push("Workout: focus must be one of "+COACH_FOCI.join(", ")+"."); return; }
       const dur=[30,45,60].includes(a.duration)?a.duration:durFor(focus);
       const groups=Array.isArray(a.groups)?a.groups.filter(Array.isArray).slice(0,20):[];
-      const seen=new Set(), bad=[], noGear=[]; const cleanGroups=[];
+      const seen=new Set(), bad=[], noGear=[], condIds=[]; const cleanGroups=[];
       groups.forEach(g=>{ const items=[]; g.slice(0,10).forEach(id=>{ if(!exists(id)){ bad.push(String(id)); return; } if(seen.has(id)) return;
+        if(defOf(id).type!=="strength"){ condIds.push(nameOf(id)); return; } // v51 QA: a cardio drill in groups crashed Apply (all or nothing: the whole reply was lost)
         if(!exAvailable(defOf(id),owned)){ noGear.push(nameOf(id)); return; } seen.add(id); items.push(id); });
         if(items.length) cleanGroups.push(items.slice(0,4)); });
       if(bad.length) out.skipped.push("Workout: unknown exercise "+bad.slice(0,10).join(", ")+".");
       if(noGear.length) out.skipped.push("Workout: no gear switched on for "+noGear.join(", ")+".");
+      if(condIds.length) out.skipped.push("Workout: "+condIds.join(", ")+(condIds.length===1?" is a cardio drill":" are cardio drills")+" — use a finisher or a cardio action.");
       if(!cleanGroups.length){ out.skipped.push("Workout: no usable exercises."); return; }
       const name=(typeof a.name==="string"&&a.name.trim()?a.name.trim():(FOCI[focus].name+" (Claude)")).slice(0,60);
       const n=cleanGroups.reduce((x,g)=>x+g.length,0);
       const fin=coachCardioBlocks(a.finisher,"Workout "+name+" finisher",owned,blockedNow,out.skipped); // v51
       const sl=loadSlot(a);
-      out.changes.push({kind,load:!sl.save,desc:(sl.save?"Save to My Workouts":"Load as today's workout")+": "+name+" — "+n+" exercise"+(n===1?"":"s")+(fin.length?" + finisher: "+fin.map(x=>x.name+" ("+x.target+")").join(", "):"")+", "+dur+" min"+sl.why,apply:()=>{
+      out.changes.push({kind,load:!sl.save,desc:(sl.save?"Save to My Workouts":"Load as today's workout")+": "+name+" — "+n+" exercise"+(n===1?"":"s")+(fin.length?" + finisher: "+fin.map(cardioBlockDesc).join(", "):"")+", "+dur+" min"+sl.why,apply:()=>{
         const tg=cleanGroups.map(g=>({type:g.length===1?"straight":(g.length===2?"superset":"circuit"),items:g.slice()}));
         const items=cleanGroups.flat(); const blocks=fin.map(coachCondBlock);
         if(sl.save){ if(!STATE.templates) STATE.templates=[]; STATE.templates.unshift({id:"t"+Date.now()+Math.floor(Math.random()*1000),name,focus,focusName:name,duration:dur,mode:s.mode,items,groups:tg,conds:blocks.map(c=>({c})),fromClaude:true}); return; }
@@ -3874,10 +3909,10 @@ function coachPlan(d){
       if(a.focus!=null){ if(CARDIO_FOCI.includes(a.focus)&&own(FOCI,a.focus)) focus=a.focus; else out.skipped.push("Cardio: focus must be one of "+CARDIO_FOCI.join(", ")+" — "+FOCI[focus].name+" used."); }
       const sumMin=specs.every(x=>x.min)?specs.reduce((x,y)=>x+y.min,0):null;
       let dur=Number.isInteger(a.duration)&&a.duration>=10&&a.duration<=90?a.duration:null;
-      if(dur==null){ if(a.duration!=null) out.skipped.push("Cardio: duration must be 10–90 minutes — "+(sumMin&&sumMin<=90?sumMin:30)+" used."); dur=sumMin&&sumMin>=10&&sumMin<=90?sumMin:30; }
+      if(dur==null){ dur=sumMin&&sumMin>=10&&sumMin<=90?sumMin:30; if(a.duration!=null) out.skipped.push("Cardio: duration must be 10–90 minutes — "+dur+" used."); } // v51 QA: the message named a number that wasn't used
       const hard=a.hard===true; const name=(typeof a.name==="string"&&noteText(a.name)?noteText(a.name):(FOCI[focus].name+" (Claude)")).slice(0,60);
       const sl=loadSlot(a); const mode=focus==="metcon"?"circuit":"strength";
-      out.changes.push({kind,load:!sl.save,desc:(sl.save?"Save to My Workouts":"Load as today's cardio")+": "+name+" — "+specs.map(x=>x.name+" ("+x.target+")").join(", ")+" · "+dur+" min, "+(hard?"hard/intervals":"steady")+sl.why,apply:()=>{
+      out.changes.push({kind,load:!sl.save,desc:(sl.save?"Save to My Workouts":"Load as today's cardio")+": "+name+" — "+specs.map(cardioBlockDesc).join(", ")+" · "+dur+" min, "+(hard?"hard/intervals":"steady")+sl.why,apply:()=>{
         const blocks=specs.map(coachCondBlock);
         if(sl.save){ if(!STATE.templates) STATE.templates=[]; STATE.templates.unshift({id:"t"+Date.now()+Math.floor(Math.random()*1000),name,focus,focusName:name,duration:dur,mode,items:[],groups:[],conds:blocks.map(c=>({c})),cardio:true,hardDay:hard,metcon:focus==="metcon",fromClaude:true}); return; }
         STATE.current=Object.assign({id:"w"+Date.now(),date:Date.now(),focus,focusName:name,duration:dur,mode,cardio:true,hardDay:hard,exercises:[],conditioning:blocks.map(c=>Object.assign(c,{sets:condBlockSets(c,c.rounds)})),groups:[],note:"",fromClaude:true},focus==="metcon"?{metcon:true}:{}); }}); return; }
@@ -4144,7 +4179,10 @@ view.addEventListener("click",e=>{
   if(a==="ungroup"){ const gi=+act.dataset.gi; const g=STATE.current.groups[gi]; if(!g||g.items.length<2) return; const straight=g.items.map(id=>({type:"straight",items:[id]})); STATE.current.groups.splice(gi,1,...straight); pCur(); renderToday(); toast("Split into straight sets"); return; }
   if(a==="condstart"){ const c=STATE.current.conditioning[+act.dataset.ci]; c._running=true; c._lapStart=Date.now(); renderToday(); return; }
   if(a==="savetpl"){ if(!STATE.current) return; const name=(prompt("Name this workout:",STATE.current.focusName||"My Workout")||"").trim(); if(!name) return; const t={id:"t"+Date.now(),name,focus:STATE.current.focus,focusName:STATE.current.focusName,duration:STATE.current.duration,mode:STATE.current.mode,items:STATE.current.exercises.map(e=>e.id),groups:JSON.parse(JSON.stringify(STATE.current.groups||[])),conds:(STATE.current.conditioning||[]).map(c=>c.custom?{c:{id:c.id,base:c.base,custom:true,name:c.name,proto:c.proto,rounds:(c.sets||[]).length||c.rounds||undefined,estMin:c.estMin||null,muscles:c.muscles,weighted:c.weighted,loadCap:c.loadCap,fields:c.fields}}:c.id)}; if(STATE.current.cardio) Object.assign(t,{cardio:true,hardDay:!!STATE.current.hardDay},STATE.current.metcon?{metcon:true}:{}); if(!STATE.templates) STATE.templates=[]; STATE.templates.unshift(t); pTpl(); toast("Saved to My Workouts"); return; }
-  if(a==="loadtpl"){ const t=(STATE.templates||[]).find(x=>x.id===act.dataset.id); if(!t) return; loadTemplate(t); STATE.tab="today"; render(); toast("Loaded "+t.name); return; }
+  if(a==="loadtpl"){ const t=(STATE.templates||[]).find(x=>x.id===act.dataset.id); if(!t) return;
+    // v51 QA (S1, older than v51): loading a saved workout silently replaced a session with logged sets
+    if(hasLoggedWork(STATE.current)&&!confirm("Today's workout has logged sets that aren't saved to your log. Replace it with "+t.name+"? (Tap Cancel, then Finish, to keep them.)")) return;
+    loadTemplate(t); STATE.tab="today"; render(); toast("Loaded "+t.name); return; }
   if(a==="deltpl"){ if(!confirm("Delete this saved workout?")) return; STATE.templates=(STATE.templates||[]).filter(x=>x.id!==act.dataset.id); pTpl(); renderToday(); return; }
   if(a==="condset"){ const row=act.closest(".setrow"); const c=STATE.current.conditioning[+row.dataset.ci]; const s=c.sets[+row.dataset.cset]; s.done=!s.done; act.classList.toggle("done",s.done); 
     if(RT._sinceSet&&RT._sinceSet.cond){ const pc=STATE.current.conditioning[RT._sinceSet.ci]; const ps=pc&&pc.sets[RT._sinceSet.setIdx]; if(ps) hrStampRecovery(ps); RT._sinceSet=null; }

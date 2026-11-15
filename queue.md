@@ -3,6 +3,15 @@ session. A build "yes" includes every buildable item here (user, 2026-11-15); it
 on the user stay. Remove an item once it ships (note the build number).
 
 ---
+QUEUED: 2026-11-15 — found by the v51 independent QA, older than v51 (S3): importData accepts
+sessions whose conditioning / exercises / sets aren't lists (hand-edited or damaged backups),
+and recent ones then break Today, Log, recovery and the coach brief's session list
+(estimateSessionSec, workoutMuscleLoad, exportSessionTxt). Fix: normalize those fields on
+import and on read; test with the malformed shapes in tests.js "QA51: malformed old sessions".
+Also minor (S3, older): a cardio block's Swap list offers the drill it already is; condRounds
+misses a count written after the multiplier ("40s / 80s × 10" gives 1 row).
+
+---
 NOTED: 2026-11-15 — Training Coach (option A, share/paste, no API key) SHIPPED v49. Items 16
 (deload week builds lighter sessions) and 17 (weight steps: user has 0.5/1/2.5/5 lb change
 plates; COACHING.md §8 rewritten to the new rule) SHIPPED v50, with the Today reply card and

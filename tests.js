@@ -1222,11 +1222,11 @@ await (async()=>{
   c.conditioning[1].sets.forEach((s,i)=>{ s.done=true; s.vals.cals=String(10+i%2); s.vals.time="0:40"; }); c.conditioning[0].sets[0].done=true; c.conditioning[0].sets[0].vals.time="5:00";
   STATE.workouts=[Object.assign({},c,{date:Date.now()-864e5,actualSec:1900})]; STATE.current=null;
   const nums=coachNumbers(Date.now());
-  T("v51: numbers count the cardio session (hard, minutes)", /Cardio sessions, last 4 weeks: 1 \(1 hard\/interval, 0 steady\), about 32 min/.test(nums), (nums.match(/Cardio sessions[^\n]*/)||[""])[0]);
+  T("v51: numbers count the cardio session (hard, minutes)", /Cardio sessions, last 4 weeks: 1 \(1 hard: intervals or metcon, 0 steady\), about 32 min/.test(nums), (nums.match(/Cardio sessions[^\n]*/)||[""])[0]);
   { const w8={id:"t8",date:Date.now()-2*864e5,focus:"ski",focusName:"SkiErg",duration:45,actualSec:8,cardio:true,exercises:[],groups:[],conditioning:[{id:"cc_a",base:"ski_ss",custom:true,name:"Warm-up",fields:[{k:"time",l:"Time"}],sets:[{done:true,vals:{time:"17:06"}}]}]};
     const sw8=STATE.workouts; STATE.workouts=[w8]; const n8=coachNumbers(Date.now()); STATE.workouts=[Object.assign({},w8,{conditioning:[]})]; const n0=coachNumbers(Date.now()); STATE.workouts=sw8;
-    T("v51: cardio minutes use the logged time when the timer is shorter (real backup: 8 s timer, 17:06 logged)", /1 \(0 hard\/interval, 1 steady\), about 17 min/.test(n8)&&/about 45 min/.test(n0), (n8.match(/Cardio sessions[^\n]*/)||[""])[0]+" || "+(n0.match(/Cardio sessions[^\n]*/)||[""])[0]); }
-  T("v51: numbers total each drill's logged results", nums.includes("Echo Bike intervals [bike_int]: 1 session · ")&&/\[bike_int\]: 1 session · \w+ \d+ 10 rounds, time 6:40, cals 105\n/.test(nums)&&/\[bike_ss\]: 1 session · \w+ \d+ 1 round, time 5:00\n/.test(nums), (nums.match(/\[bike_[^\n]*/g)||[]).join(" | "));
+    T("v51: cardio minutes use the logged time when the timer is shorter (real backup: 8 s timer, 17:06 logged)", /1 \(0 hard: intervals or metcon, 1 steady\), about 17 min/.test(n8)&&/about 45 min/.test(n0), (n8.match(/Cardio sessions[^\n]*/)||[""])[0]+" || "+(n0.match(/Cardio sessions[^\n]*/)||[""])[0]); }
+  T("v51: numbers total each drill's logged results", nums.includes("  Echo Bike intervals — Intervals [bike_int]: 1 session · ")&&/\[bike_int\]: 1 session · \w+ \d+ 10 rows done, time 6:40, cals 105\n/.test(nums)&&/  Echo Bike steady — Warm-up \[bike_ss\]: 1 session · \w+ \d+ 1 row done, time 5:00\n/.test(nums), (nums.match(/\[bike_[^\n]*/g)||[]).join(" | "));
   // validation
   STATE.settings.blocked=["kb_snatch"]; const ebike=STATE.equipment.find(e=>(e.caps||[]).includes("echobike")); ebike.on=false;
   p=coachPlan({v:1,actions:[{do:"cardio",focus:"rowing",duration:5,blocks:[{id:"nope"},{id:"bb_bench"},{id:"kb_snatch"},{id:"bike_int"},{id:"ski_int",rounds:0},{id:"ski_int",rounds:1.5},{id:"ski_int",min:500},{id:"sled_sprint",target:"8 lengths light & fast"},{id:"ski_ss"}]}]});
@@ -1289,6 +1289,75 @@ await (async()=>{
   STATE.settings.coach.block.start=ymd(now); const bk=JSON.parse(backupJSON()); STATE.settings.coach={};
   importData(JSON.stringify({settings:{coach:bk.settings.coach}}));
   T("v51: block rep ranges survive a backup and restore", coachSt().block&&coachSt().block.reps&&coachSt().block.reps.compound==="4–6", JSON.stringify(coachSt().block));
+  STATE.settings=saved.s; STATE.workouts=saved.wk; STATE.current=saved.cur; STATE.templates=saved.tpl; STATE.equipment=saved.eq; mergeCustomExercises(); }
+// --- v51 independent-QA regressions: one check per finding (2026-11-15) ---
+{ const saved={s:JSON.parse(JSON.stringify(STATE.settings)),wk:STATE.workouts,cur:STATE.current,tpl:JSON.parse(JSON.stringify(STATE.templates||[])),eq:JSON.parse(JSON.stringify(STATE.equipment))};
+  const on=cap=>{ let x=STATE.equipment.find(e=>(e.caps||[]).includes(cap)); if(!x){ x={id:"t_"+cap,name:cap,caps:[cap],on:true}; STATE.equipment.push(x); } x.on=true; };
+  ["kettlebell","echobike","skierg","sled","dumbbells","barbell"].forEach(on); STATE.settings.blocked=[]; STATE.settings.goal="general"; STATE.settings.coach={}; STATE.current=null;
+  const D=864e5, now=Date.now(); const W=(d,conds,extra)=>Object.assign({id:"q"+Math.random(),date:now-d*D,focus:"metcon",focusName:"M",exercises:[],conditioning:conds,groups:[]},extra||{});
+  // A1: a cardio load asks before replacing today's unfinished workout, and switches to Today
+  T("QA51: Apply asks before a cardio session replaces today's workout", /const loaded=plan\.changes\.some\(c=>\(c\.kind==="workout"\|\|c\.kind==="cardio"\)&&c\.load\)/.test(__html));
+  // A2: a cardio drill inside a workout's groups is skipped, not a failed Apply that loses the reply
+  let p=coachPlan({v:1,actions:[{do:"note",kind:"goal",text:"Squat 315 by March."},{do:"workout",focus:"lower",groups:[["bb_squat"],["sled_sprint"]]}]});
+  const r2=coachApply(p);
+  T("QA51: a cardio id in workout groups is skipped with a reason; the rest applies", r2.ok&&/Sled sprint \(light\) is a cardio drill — use a finisher or a cardio action/.test(p.skipped.join("|"))&&STATE.current.exercises.map(e=>e.id).join()==="bb_squat"&&coachSt().notes.length===1, JSON.stringify(r2)+" "+p.skipped.join(" | "));
+  STATE.current=null; STATE.settings.coach={};
+  // A3 / B1: weighted cardio prefills the NEWEST logged weight (coach/app block or library block)
+  STATE.workouts=[W(1,[{id:"cc_1",base:"kb_metcon",custom:true,name:"Swings",weighted:true,sets:[{w:"53",done:true,vals:{}}]}]),W(30,[{id:"kb_metcon",name:"KB swing",sets:[{w:"35",done:true,vals:{reps:"15"}}]}])];
+  const blk=coachCondBlock({c:ob("kb_metcon"),name:"Swings",target:"5 min EMOM",rounds:3,min:5});
+  T("QA51: a coach block prefills the newest weight (53, not the older 35)", condBlockSets(blk,3).every(s=>s.w==="53"), condBlockSets(blk,3).map(s=>s.w).join());
+  T("QA51: the app's own metcon block sees the coach's newer weight too", buildCond(ob("kb_metcon"),30).sets.every(s=>s.w==="53"), buildCond(ob("kb_metcon"),30).sets.map(s=>s.w).join());
+  STATE.workouts=[W(1,[{id:"kb_metcon",name:"KB swing",sets:[{w:"",done:true,vals:{reps:"15"}}]}]),W(5,[{id:"cc_2",base:"kb_metcon",custom:true,name:"Swings",sets:[{w:"26",done:true,vals:{}}]}])];
+  T("QA51: a newer block logged without a weight falls back to the last weight logged", condBlockSets(blk,2).every(s=>s.w==="26"), condBlockSets(blk,2).map(s=>s.w).join());
+  STATE.workouts=[W(1,[{id:"kb_metcon",name:"KB swing",sets:[{w:"35",done:true,vals:{reps:"15"}},{w:"44",done:true,vals:{reps:"12"}}]}])];
+  T("QA51: when the library block is the newest, its per-set weights stay", buildCond(ob("kb_metcon"),30).sets.slice(0,2).map(s=>s.w).join()==="35,44", buildCond(ob("kb_metcon"),30).sets.map(s=>s.w).join());
+  STATE.workouts=[];
+  // A4: a pin in the same reply unbans, so the drill isn't dropped
+  STATE.settings.blocked=["sled_sprint"]; p=coachPlan({v:1,actions:[{do:"pin",ids:["sled_sprint"]},{do:"cardio",blocks:[{id:"sled_sprint"},{id:"ski_ss"}]}]});
+  T("QA51: a drill pinned in the same reply is used", !/is banned/.test(p.skipped.join("|"))&&/Sled sprint/.test((p.changes.find(c=>c.kind==="cardio")||{desc:""}).desc), p.skipped.join(" | ")); STATE.settings.blocked=[]; STATE.settings.pinned=[];
+  // A5: the duration message names the length actually used
+  p=coachPlan({v:1,actions:[{do:"cardio",duration:5,blocks:[{id:"ski_ss",min:2},{id:"ski_int",min:3}]}]});
+  T("QA51: the duration message names the length used", /duration must be 10–90 minutes — 30 used/.test(p.skipped.join("|"))&&/· 30 min,/.test(p.changes[0].desc), p.skipped.join(" | "));
+  // A6: rounds that differ from the target are shown in the preview
+  p=coachPlan({v:1,actions:[{do:"cardio",blocks:[{id:"ski_int",target:"10 × 30s hard / 30s easy",rounds:6},{id:"ski_ss",target:"8 × 100 m",rounds:8}]}]});
+  T("QA51: the preview shows rounds that differ from the target", /SkiErg intervals \(10 × 30s hard \/ 30s easy, 6 rounds to log\)/.test(p.changes[0].desc)&&/SkiErg steady \(8 × 100 m\)/.test(p.changes[0].desc), p.changes[0].desc);
+  // A7 / B8: bike + SkiErg stays a machine session; a fractional min is refused with a reason
+  p=coachPlan({v:1,actions:[{do:"cardio",blocks:[{id:"bike_ss",min:20},{id:"ski_ss",min:0.4}]}]});
+  T("QA51: two machines are not a Metcon circuit", cardioFocusOf([{c:ob("bike_ss")},{c:ob("ski_ss")}])==="bike"&&cardioFocusOf([{c:ob("bike_ss")},{c:ob("kb_snatch")}])==="metcon");
+  T("QA51: min under a minute is refused with a reason", /block 2 \(SkiErg steady\): min must be 1–120 minutes/.test(p.skipped.join("|")), p.skipped.join(" | "));
+  // A, older than v51 (S1): My Workouts asks before replacing a session with logged sets
+  T("QA51: hasLoggedWork sees ticked sets, cardio rounds and notes, not an empty plan", hasLoggedWork({exercises:[{sets:[{done:true}]}]})&&hasLoggedWork({exercises:[],conditioning:[{sets:[{done:true}]}]})&&hasLoggedWork({exercises:[],note:"knee ok"})&&!hasLoggedWork({exercises:[{sets:[{done:false}]}],conditioning:[]})&&!hasLoggedWork(null));
+  T("QA51: loading from My Workouts asks before replacing logged work", /if\(a==="loadtpl"\)\{[^\n]*\n[^\n]*\n\s*if\(hasLoggedWork\(STATE\.current\)&&!confirm\(/.test(__html));
+  // B2: after a rep-range change, no "try heavier" from the old reps; the brief says what the card plans
+  STATE.workouts=[{id:"b2",date:now-3*D,focus:"push",focusName:"Push",exercises:[{id:"bb_bench",scheme:"4 × 8–12",sets:[1,2,3,4].map(()=>({w:"185",reps:"12",done:true}))}],conditioning:[],groups:[]},
+    {id:"b2b",date:now-10*D,focus:"push",focusName:"Push",exercises:[{id:"bb_bench",scheme:"4 × 8–12",sets:[1,2,3,4].map(()=>({w:"180",reps:"12",done:true}))}],conditioning:[],groups:[]}];
+  STATE.settings.coach={block:{name:"Strength",weeks:4,start:ymdOf(now),t:now,reps:{compound:"4-6"}}};
+  const card=buildLoggable(ob("bb_bench"));
+  T("QA51: no 'try heavier' hint when the rep range changed (weight already rescaled)", /× 4–6$/.test(card.scheme)&&+card.sets[0].w>185&&overloadHint(card)===null, card.scheme+" "+card.sets[0].w+" "+JSON.stringify(overloadHint(card)));
+  const nb=coachNumbers(now);
+  T("QA51: the brief's lift line gives today's rescaled weight, not the old-range next step", new RegExp("\\[bb_bench\\].*rep range now 4–6: today's card plans "+card.sets[0].w+" lb \\(rescaled\\)").test(nb)&&!/\[bb_bench\][^\n]*· next /.test(nb), (nb.match(/[^\n]*\[bb_bench\][^\n]*/)||[""])[0]);
+  STATE.settings.coach={};
+  T("QA51: same range: the lift line still gives the next step", /\[bb_bench\][^\n]*· next \d+/.test(coachNumbers(now)), (coachNumbers(now).match(/[^\n]*\[bb_bench\][^\n]*/)||[""])[0]);
+  // B3: the check-in asks for next week's cardio as saved sessions
+  T("QA51: the check-in asks for next week's cardio saved to My Workouts", /cardio actions with \\"save\\":true so they go to My Workouts/.test(__html)&&coachBrief("checkin").includes('cardio actions with "save":true so they go to My Workouts for those days'));
+  // B4 / B5: intervals listed under the interval drill; a metcon counts as hard; future dates and malformed sessions
+  STATE.workouts=[W(2,[{id:"cc_i",base:"bike_ss",custom:true,name:"Intervals",fields:[{k:"cals",l:"Cals"}],sets:[{done:true,vals:{cals:"12"}}]}],{focus:"bike",cardio:true,hardDay:true}),
+    W(3,[{id:"devils_press",name:"Devil's press",sets:[{w:"35",done:true,vals:{reps:"6"}}]}],{cardio:true,metcon:true}),
+    W(-1,[{id:"ski_ss",name:"SkiErg steady",sets:[{done:true,vals:{time:"10:00"}}]}],{focus:"ski",cardio:true})];
+  let nc=coachNumbers(now);
+  T("QA51: a bike Intervals block is listed under the interval drill", /  Echo Bike intervals — Intervals \[bike_int\]: 1 session/.test(nc)&&!/Echo Bike steady — Intervals/.test(nc), (nc.match(/[^\n]*\[bike_[^\n]*/g)||[]).join(" | "));
+  T("QA51: a metcon counts as hard; a session dated after today isn't counted", /Cardio sessions, last 4 weeks: 2 \(2 hard: intervals or metcon, 0 steady\)/.test(nc)&&!/\[ski_ss\]/.test(nc), (nc.match(/Cardio sessions[^\n]*/)||[""])[0]);
+  // (older than the recovery window: recent malformed sessions also break Today/Log/recovery, in v50 too — queued)
+  STATE.workouts=[W(12,{0:{}}),W(13,[{id:"ski_ss",sets:"x"},{id:"bike_ss",sets:{a:1}},null,{id:"rope",sets:[null,{done:true,vals:"bad"}]}],{cardio:true})];
+  let thr=null; try{ coachNumbers(now); }catch(e){ thr=String(e.stack).split("\n").slice(0,4).join(" < "); }
+  T("QA51: malformed old sessions don't break the coach's numbers", thr===null, thr);
+  // B6 / B7: "Planned now" matches the cards in a deload week and names the fixed-rep lifts
+  STATE.workouts=[]; STATE.settings.coach={block:{name:"Base",weeks:4,start:ymdOf(now-21*D),deload:4,t:now-21*D}};
+  const pn=(coachBrief("checkin").match(/Planned now[^\n]*/)||[""])[0];
+  T("QA51: in a deload week 'Planned now' has one set fewer, like the cards", pn.includes("compound "+Math.max(2,schemeFor("compound").sets-1)+" × ")&&pn.includes("(deload week: one set fewer, never under 2)"), pn);
+  STATE.settings.coach={}; STATE.settings.goal="strong";
+  const ps=(coachBrief("checkin").match(/Planned now[^\n]*/)||[""])[0];
+  T("QA51: on Get stronger the brief names the lifts that stay at 10–15 reps", /Always 10–15 reps on this goal: Face pull/i.test(ps)||/Always 10–15 reps on this goal: [^\n]*face/i.test(ps), ps);
   STATE.settings=saved.s; STATE.workouts=saved.wk; STATE.current=saved.cur; STATE.templates=saved.tpl; STATE.equipment=saved.eq; mergeCustomExercises(); }
 STATE.settings.goal="general";
 ["today","log","prog","gear","set"].forEach(t=>{STATE.tab=t;try{render();}catch(e){T("tab "+t,false,e.message);}});

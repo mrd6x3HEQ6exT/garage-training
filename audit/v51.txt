@@ -48,7 +48,7 @@ WEEKLY VOLUME vs COACHING.md  (hard sets/week: primary = 1, secondary = 0.5; out
 
 OTHER
   never generated (available, not banned): pull_through
-  load progression (exercises done 4+ times, first vs last quarter): up 67%, flat 23%, down 9%
+  load progression (exercises done 4+ times, first vs last quarter): up 66%, flat 24%, down 10%
   first-time loaded exercises with no planned weight (you type it once): 4 per run
   skipped sessions (simulated): 50 per run
 
