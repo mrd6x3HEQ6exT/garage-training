@@ -8,6 +8,11 @@ Later, NOT approved yet (raise with the user, needs its own "yes" and an audit r
 16. Let a training block drive the planner: deload week builds lighter sessions by itself
    (fewer sets / lighter loads), block rep ranges. v49 only shows the week and the deload;
    the coach tells the user what to change.
+17. (from v49 QA, needs the user's decision) COACHING.md §8 says +5 lb, +10 on "barbell
+   lower-body"; the app's incFor gives +10 to ANY barbell lift working back/quads/hams/glutes
+   (bb_row, pendlay, trap_row, bb_pause_row, bb_bb_shrug, bb_push_press, inverted_row) and +5
+   to barbell calf raises. The v49 brief quotes the app's actual step per lift. Ask which is
+   right; then change incFor or COACHING.md to match.
 
 ---
 QUEUED: 2026-11-14 — app review. Items 1, 2, 3, 4, 9, 10, 11, 12 SHIPPED v47; items 6, 7, 8 and

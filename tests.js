@@ -935,7 +935,7 @@ await (async()=>{
   cs.checkinDay=dow; cs.lastCheckin=0; T("check-in: due on the check-in day", checkinDue(now)===true);
   cs.lastCheckin=now-60000; T("check-in: not due after checking in today", checkinDue(now)===false);
   cs.checkinDay=(dow+1)%7; cs.lastCheckin=dayStart(now)-3*DAY+3600000; T("check-in: this week's (6 days ago) already done -> not due", checkinDue(now)===false);
-  cs.lastCheckin=dayStart(now)-7*DAY+3600000; T("check-in: a missed day stays due until done", checkinDue(now)===true);
+  cs.lastCheckin=dayStart(now)-9*DAY+3600000; T("check-in: a missed day stays due until done", checkinDue(now)===true);
   STATE.settings.feat.coach=false; T("check-in: off when the feature is off", checkinDue(now)===false); STATE.settings.feat.coach=true;
   cs.checkinDay=dow; cs.lastCheckin=0;
   navigator.share=async()=>{ const e=new Error("cancel"); e.name="AbortError"; throw e; };
@@ -990,6 +990,85 @@ await (async()=>{
   const exm=bf.match(/\{"do":"block".*?\](?:,"deload_week":\d+)?\}/);
   T("brief: its example block passes the app's own check", !!exm&&coachBlockErrors(JSON.parse(exm[0]),Date.now()).length===0, exm&&exm[0]);
   T("brief: size stays reasonable for pasting", bf.length<80000, bf.length);
+  // ---- v49 independent-QA regressions (each fails on the reviewed draft 604d03c) ----
+  { const realNow=Date.now, realRnd=Math.random; const at=(y,mo,d,h)=>new Date(y,mo-1,d,h).getTime();
+    const fresh=()=>{ STATE.settings.coach={}; return coachSt(); };
+    // A1: two notes in one Apply never share an id (clock and random frozen = worst case)
+    fresh(); Date.now=()=>at(2026,11,15,10); Math.random=()=>0.5;
+    coachApply(coachPlan({v:1,actions:[{do:"note",kind:"goal",text:"Squat 315 by March."},{do:"note",kind:"watch",text:"Left knee twinge on lunges."}]}));
+    const ids=coachSt().notes.map(n=>n.id); Date.now=realNow; Math.random=realRnd;
+    T("QA49: notes made in one Apply get different ids", ids.length===2&&ids[0]!==ids[1], ids.join(","));
+    coachApply(coachPlan({v:1,actions:[{do:"note_remove",id:ids[0]}]}));
+    T("QA49: removing one note keeps the other", coachSt().notes.length===1&&coachSt().notes[0].text==="Left knee twinge on lunges.");
+    // A1b: a stored pair with the same id is kept as two notes (fresh id), not merged or dropped
+    STATE.settings.coach={notes:[{id:"nsame",t:1,kind:"goal",text:"Note one text"},{id:"nsame",t:2,kind:"watch",text:"Note two text"}]};
+    T("QA49: a duplicate stored id is re-numbered, both notes kept", coachSt().notes.length===2&&coachSt().notes[0].id!==coachSt().notes[1].id);
+    // A2: merging 30 local + 30 backup notes keeps all 60; past the store limit the oldest go, and the toast says so
+    const mkN=(p,n,t0)=>Array.from({length:n},(_,i)=>({id:"n"+p+i,t:t0+i,kind:"watch",text:p+" note number "+i}));
+    STATE.settings.coach={notes:mkN("a",30,1000)}; importData(JSON.stringify({settings:{coach:{notes:mkN("b",30,2000)}}}));
+    T("QA49: merging 30 + 30 notes keeps all 60", coachSt().notes.length===60&&coachSt().notes.filter(n=>/^nb/.test(n.id)).length===30, coachSt().notes.length);
+    STATE.settings.coach={notes:mkN("a",50,1000)}; importData(JSON.stringify({settings:{coach:{notes:mkN("b",50,2000)}}}));
+    const keepN=typeof NOTE_KEEP!=="undefined"?NOTE_KEEP:-1, notice=typeof IMPORT_NOTICE!=="undefined"?IMPORT_NOTICE:"";
+    T("QA49: past the limit the OLDEST notes go and the import says so", keepN===80&&coachSt().notes.length===keepN&&coachSt().notes.filter(n=>/^nb/.test(n.id)).length===50&&/20 oldest coach notes dropped/.test(notice), coachSt().notes.length+" "+notice);
+    // A3: a removed note stays removed after 250 more removals and an old backup
+    { const c=fresh(); c.notes=[{id:"nold",t:1,kind:"goal",text:"Old note that I removed"}]; const oldBk=JSON.stringify({settings:{coach:JSON.parse(JSON.stringify(c))}});
+      c.notes=[]; c.gone.push("nold"); for(let i=0;i<250;i++) c.gone.push("nx"+i); coachSt(); importData(oldBk);
+      T("QA49: a removed note stays removed after 250 more removals", !coachSt().notes.some(n=>n.id==="nold")); }
+    // A3b: another device's long removal list doesn't push this device's removals out
+    { const c=fresh(); c.notes=[{id:"nkeep",t:1,kind:"goal",text:"Local note removed later"}]; const oldBk=JSON.stringify({settings:{coach:JSON.parse(JSON.stringify(c))}});
+      c.notes=[]; c.gone.push("nkeep"); importData(JSON.stringify({settings:{coach:{gone:Array.from({length:250},(_,i)=>"ny"+i)}}})); importData(oldBk);
+      T("QA49: another device's removals don't undo this device's", !coachSt().notes.some(n=>n.id==="nkeep")); }
+    // A4: future times in a backup are capped at now
+    { fresh(); const t1=at(2026,11,15,10), fut=t1+400*DAY; Date.now=()=>t1;
+      importData(JSON.stringify({settings:{coach:{block:{name:"Stuck block",weeks:6,start:"2026-11-15",t:fut},lastCheckin:fut}}}));
+      T("QA49: a future check-in time from a backup is capped at now", coachSt().lastCheckin===t1);
+      Date.now=()=>t1+2*DAY;  // two days later, a real block made yesterday on another device
+      importData(JSON.stringify({settings:{coach:{block:{name:"Real new block",weeks:6,start:"2026-11-16",t:t1+DAY}}}}));
+      Date.now=realNow;
+      T("QA49: a future block time doesn't pin the block", !!coachSt().block&&coachSt().block.name==="Real new block", coachSt().block&&coachSt().block.name); }
+    // A5: a broken PR entry in a backup doesn't break the brief
+    { const sw=STATE.workouts; STATE.workouts=[{id:"tp",date:Date.now()-DAY,focus:"push",focusName:"Push",exercises:[],conditioning:[],groups:[],prs:[null,"x",{name:"Bench",w:"100",reps:"5"}]}];
+      const r=safe(()=>coachBrief("checkin")); STATE.workouts=sw;
+      T("QA49: a null PR entry doesn't break the brief", typeof r==="string"&&!/^THREW/.test(r)&&r.includes("Bench 100×5"), String(r).slice(0,80)); }
+    // A6: the same note text from two devices appears once
+    STATE.settings.coach={notes:[{id:"ny1",t:1,kind:"decision",text:"Keep RDLs at 3x8 until the hamstring settles"}]};
+    importData(JSON.stringify({settings:{coach:{notes:[{id:"nx1",t:2,kind:"decision",text:"Keep RDLs at 3x8  until the hamstring settles"}]}}}));
+    T("QA49: the same note text from two devices appears once", coachSt().notes.length===1);
+    // A7 / B6: checking in up to 2 days early counts; earlier doesn't
+    { const c=fresh(); c.checkinDay=0; const sun=at(2026,11,15,10);
+      c.lastCheckin=at(2026,11,14,18); T("QA49: a Saturday check-in covers Sunday", checkinDue(sun)===false);
+      c.lastCheckin=at(2026,11,12,18); T("QA49: a Thursday check-in doesn't cover Sunday", checkinDue(sun)===true);
+      c.lastCheckin=0; c.lastSkip=at(2026,11,15,9); T("QA49: Not this week hides the card", checkinDue(sun)===false);
+      T("QA49: a skip isn't reported to the coach as a check-in", coachBrief().includes("Last check-in: none yet.")&&/a==="coachskip"\)\{ coachSt\(\)\.lastSkip=Date\.now\(\)/.test(__html)); }
+    // old: the LAST rackroll block is the one applied
+    { const ex=coachExtract('Example:\n```rackroll\n{"v":1,"actions":[{"do":"ban","ids":["bb_bench"]}]}\n```\nMine:\n```rackroll\n{"v":1,"actions":[{"do":"prefer","ids":["bb_bench"]}]}\n```');
+      T("QA49: the last rackroll block in a reply is the one used", !!ex.data&&ex.data.actions[0].do==="prefer"); }
+    // B1: each session in the brief carries its own date
+    { const sw=STATE.workouts; const d4=at(2026,11,11,18); STATE.workouts=[{id:"td",date:d4,focus:"push",focusName:"Push",mode:"circuit",duration:45,exercises:[],conditioning:[],groups:[]}];
+      const b=coachBrief("debrief",{w:STATE.workouts[0]}); STATE.workouts=sw;
+      T("QA49: a debriefed session shows its own date", b.includes("date: 2026-11-11")&&!b.includes("date: "+ymdOf(Date.now())), (b.match(/date: [0-9-]+/g)||[]).join(",")); }
+    // B2-B4, B8: like-with-like trends
+    { const sw=STATE.workouts; const n0=at(2026,11,15,12);
+      const ses=(d,id,sets,extra)=>Object.assign({id:"tt"+d+id,date:n0-d*DAY,focus:"pull",focusName:"Pull",exercises:[Object.assign({id,name:id,sets:sets.map(s=>Object.assign({done:true},s))},extra||{})],conditioning:[],groups:[]});
+      const trOf=(ws,id)=>{ STATE.workouts=ws; const t=liftTrends(n0,8); return {x:t.find(y=>y.id===id),nc:t.notComparable}; };
+      let r=trOf([ses(1,"pullup",[{w:"",reps:"10"}]),ses(8,"pullup",[{w:"",reps:"9"}]),ses(15,"pullup",[{w:"10",reps:"8"}]),ses(22,"pullup",[{w:"",reps:"7"}]),ses(29,"pullup",[{w:"",reps:"6"}])],"pullup");
+      T("QA49: one weighted day doesn't hide a bodyweight lift's trend", !!r.x&&r.x.status==="up"&&r.x.n===4&&!r.x.load, JSON.stringify(r.x&&{s:r.x.status,n:r.x.n}));
+      const bp=ob("band_pull_apart"); const bk=(bp&&(bp.requires||[]).includes("hipbands"))?"hip":"power"; const bands=bandSet(bk);
+      r=trOf([ses(1,"band_pull_apart",[{w:"",reps:"12",band:bands[bands.length-1].id}]),ses(8,"band_pull_apart",[{w:"",reps:"18",band:bands[0].id}]),ses(15,"band_pull_apart",[{w:"",reps:"17",band:bands[0].id}])],"band_pull_apart");
+      T("QA49: a harder band doesn't read as DOWN", !r.x&&r.nc.includes("band_pull_apart"), JSON.stringify(r.x&&r.x.status));
+      r=trOf([ses(1,"bb_squat",[{w:"235",reps:"8",cutFrom:225,cutTo:205}]),ses(8,"bb_squat",[{w:"225",reps:"8"}]),ses(15,"bb_squat",[{w:"225",reps:"8"}]),ses(22,"bb_squat",[{w:"225",reps:"8"}]),ses(29,"bb_squat",[{w:"230",reps:"8"}])],"bb_squat");
+      T("QA49: a recovery day lifted at full weight counts", !!r.x&&r.x.n===5&&r.x.status==="up", JSON.stringify(r.x&&{s:r.x.status,n:r.x.n}));
+      r=trOf([ses(1,"bb_bench",[{w:"155",reps:"12"}]),ses(8,"bb_bench",[{w:"150",reps:"12"}]),ses(15,"bb_bench",[{w:"220",reps:"5"}]),ses(22,"bb_bench",[{w:"220",reps:"5"}])],"bb_bench");
+      T("QA49: a goal change of rep range doesn't read as DOWN", !!r.x&&r.x.n===2&&r.x.status==="up"&&r.x.other===2, JSON.stringify(r.x&&{s:r.x.status,n:r.x.n}));
+      const timedId=(EXERCISES.find(e=>e.type==="strength"&&e.metric==="time"&&!e.custom)||{}).id;
+      if(timedId){ STATE.workouts=[ses(1,timedId,[{w:"45",reps:"40"}]),ses(8,timedId,[{w:"45",reps:"35"}])]; const nb2=coachNumbers(n0);
+        const line=nb2.split("\n").find(l=>l.includes("["+timedId+"]"))||"";
+        T("QA49: a timed hold shows seconds, not an est. max", line.includes("45 lb × 40s")&&!line.includes("est. max"), line); }
+      else T("QA49: library has a timed exercise to check", false);
+      STATE.workouts=[ses(1,"bb_row",[{w:"135",reps:"8"}]),ses(8,"bb_row",[{w:"135",reps:"8"}])]; const nb3=coachNumbers(n0);
+      T("QA49: each lift lists the app's own next step (bb_row = incFor)", nb3.includes("[bb_row]")&&new RegExp("\\[bb_row\\][^\\n]*next \\+"+incFor({barbell:isBarbellEx(ob("bb_row")),muscles:[...ob("bb_row").primary,...(ob("bb_row").secondary||[])]})+" lb").test(nb3), (nb3.split("\n").find(l=>l.includes("[bb_row]"))||""));
+      STATE.workouts=sw; }
+  }
   STATE.settings=saved.s; STATE.workouts=saved.wk; STATE.current=saved.cur; STATE.bw=saved.bw; STATE.tab=saved.tab; UI.debriefFor=saved.df; mergeCustomExercises(); } }
 STATE.settings.goal="general";
 ["today","log","prog","gear","set"].forEach(t=>{STATE.tab=t;try{render();}catch(e){T("tab "+t,false,e.message);}});

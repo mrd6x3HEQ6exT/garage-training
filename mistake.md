@@ -2,12 +2,38 @@ MISTAKE LOG — self-check file, not for human reading. Newest first.
 Standing rule: before any build/code change, grep this file (tags below) as a
 visible tool call. Grep again before shipping. No visible tool call = not done.
 
-TAGS (newest first): shipped-before-qa > claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
+TAGS (newest first): numbers-for-one-data-shape > merge-assumed-small-and-honest > shipped-before-qa > claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
 core-day-heuristic > threshold-drift-after-input-change > two-formulas-diverge >
 n1-extrapolation > used-approx-not-authoritative-field > global-const-half-wired >
 built-not-tested-on-real-data > cap-extrapolated-no-data > wrong-role-in-formula >
 silent-reject-no-retry > rank-not-guarantee > guarantee-undone-downstream >
 soft-weight-not-a-ceiling > hard-cap-fallback-fires-always > misdiagnosed-twice
+
+---
+TAG: numbers-for-one-data-shape
+IF: computing a summary number (trend, stall, %) from the log, or quoting an app rule in text
+WHAT: v49 draft liftTrends compared every session by est. max or reps only. Bands (a harder band
+     read as DOWN), bodyweight + one vest day (the lift vanished), a goal change of rep range
+     (-15% DOWN), timed holds (Epley on seconds) and a full-weight "cut" day were all wrong. The
+     brief quoted COACHING.md's "+5, +10 on barbell lower body" while the app's incFor gives +10
+     to barbell rows too. The session export dated every session as the export day (UTC).
+WHY: tested only plain loaded lifts; wrote the rule from the doc, not from the code
+RESULT: caught by the independent QA before shipping; all fixed with regression tests
+FIX: list every way a set is measured (weight, reps, band, seconds, added weight, rep range,
+     cut flags) and test one of each. Quote rules by calling the code (nextStepLb -> incFor),
+     never by retyping a doc. Same root as two-formulas-diverge.
+
+---
+TAG: merge-assumed-small-and-honest
+IF: writing ids, limits or merge rules for data that syncs between devices or comes from backups
+WHAT: v49 draft note ids were time + 1 of 1,296 random values (two notes in one Apply could
+     share an id: removing one removed both); a merge cut the backup's notes to fit 40 without
+     saying so; removed-note ids were capped at 200 (old notes came back); future times in a
+     backup pinned the block forever.
+WHY: assumed one device, a few notes, and correct clocks
+RESULT: caught by the independent QA before shipping; all fixed with regression tests
+FIX: ids unique by construction (counter + check against ids in use); merges never drop
+     silently (tell the user); tombstone lists sized for years; cap incoming times at now.
 
 ---
 TAG: shipped-before-qa

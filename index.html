@@ -2435,7 +2435,7 @@ document.getElementById("modal").addEventListener("click",e=>{ const m=e.current
   if(a==="openyt"){ let win=null; try{ win=window.open(ac.dataset.url,"_blank","noopener"); }catch(e2){} if(!win) toast("Blocked here — tap Copy, paste in your browser"); else m.classList.remove("show"); }
   else if(a==="copyurl"){ toast(copyText(ac.dataset.url)?"Link copied — paste in your browser":"Press-and-hold the link below to copy"); }
   else if(a==="copydata"){ const out=document.getElementById("syncOut"); toast(copyText(out?out.textContent:"")?"Data copied — paste it on your other device":"Press-and-hold the box to select & copy"); }
-  else if(a==="importdata"){ const ta=document.getElementById("syncIn"); if(importData(ta?ta.value:"")){ m.classList.remove("show"); STATE.tab="log"; render(); toast("Imported & merged"); } else toast("Couldn’t read that — check the pasted text"); }
+  else if(a==="importdata"){ const ta=document.getElementById("syncIn"); if(importData(ta?ta.value:"")){ m.classList.remove("show"); STATE.tab="log"; render(); toast("Imported & merged"+(IMPORT_NOTICE?" — "+IMPORT_NOTICE:"")); } else toast("Couldn’t read that — check the pasted text"); }
   else if(a==="rdexpiry"){ const mu=ac.dataset.m; if(!STATE.settings.rdOverride) STATE.settings.rdOverride={};
     const hv=ac.dataset.h==="never"?null:+ac.dataset.h;
     const existing=STATE.settings.rdOverride[mu];
@@ -3145,7 +3145,7 @@ function renderSettings(){
   ch+=`<div class="eq-cat" style="margin:14px 0 6px">Training block</div>`;
   if(c.block){ const b=c.block; ch+=`<div class="hint" style="color:var(--ink)"><b>${esc(b.name)}</b> — ${esc(blockLine(b,now))}<br><span style="color:var(--muted)">${b.weeks} weeks from ${esc(shortDate(parseYmd(b.start)))}${b.deload?` · deload week ${b.deload}`:""}${b.goal?` · ${esc(b.goal)}`:""}</span>${b.targets.length?`<br><span style="color:var(--muted)">Targets: ${b.targets.map(esc).join(" · ")}</span>`:""}</div><div class="row" style="margin-top:6px"><button class="btn ghost sm" data-action="coachblockend">End block…</button></div>`; }
   else ch+=`<div class="hint">None running. Your coach can set one (for example 6 weeks with a deload) when you agree on a focus.</div>`;
-  ch+=`<div class="eq-cat" style="margin:14px 0 6px">Coach notes (${c.notes.length}/${NOTE_MAX})</div>`;
+  ch+=`<div class="eq-cat" style="margin:14px 0 6px">Coach notes (${c.notes.length})</div>`+(c.notes.length>=NOTE_MAX?`<div class="hint" style="margin-bottom:6px;color:var(--amber)">Full: your coach can add notes again when there are fewer than ${NOTE_MAX}. Remove old ones with ✕.</div>`:"");
   if(!c.notes.length) ch+=`<div class="hint">None yet. Your coach adds notes when you agree on something, so the next chat remembers it.</div>`;
   ch+=c.notes.map(n=>{ const rv=n.review?parseYmd(n.review):null; return `<div style="display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line)"><span style="flex:1 1 auto;min-width:0"><span class="hint">${COACH_NOTE_KINDS[n.kind]}${n.t?" · "+esc(shortDate(n.t)):""}${rv!=null?` · review ${esc(shortDate(rv))}${rv<=dayStart(now)?` <b style="color:var(--amber)">due</b>`:""}`:""}</span><br><span style="font-size:13px;line-height:1.4">${esc(n.text)}</span></span><button class="btn ghost sm" data-action="coachnoterm" data-id="${esc(n.id)}" title="Remove note" style="flex:none">✕</button></div>`; }).join("");
   html+=`<div class="panel"><div class="eyebrow">Claude Coach</div>${ch}</div>`; }
@@ -3173,9 +3173,9 @@ function exportSessionTxt(w,ctx){
   let t="=== RACK & ROLL SESSION EXPORT ===\n";
   t+="build: "+BUILD+" | exported: "+now.toISOString()+" | status: "+status+"\n\n";
   t+="SESSION\n";
-  t+="  focus: "+(w.focus||"")+" | goal: "+(STATE.settings.goal||"general")+" | mode: "+(w.mode||STATE.settings.mode||"")+" | duration: "+(w.duration||"")+" (target)\n";
+  t+="  focus: "+(w.focus||"")+" | goal now: "+(STATE.settings.goal||"general")+" | mode: "+(w.mode||STATE.settings.mode||"")+" | duration: "+(w.duration||"")+" (target)\n";
   const est=w.estSec||estimateSessionSec(w);
-  t+="  estimated: "+Math.round(est/60)+" min"+(started?" | started: "+p(new Date(w.startedAt).getHours())+":"+p(new Date(w.startedAt).getMinutes()):"")+" | date: "+now.toISOString().slice(0,10)+"\n\n";
+  t+="  estimated: "+Math.round(est/60)+" min"+(started?" | started: "+p(new Date(w.startedAt).getHours())+":"+p(new Date(w.startedAt).getMinutes()):"")+" | date: "+ymdOf(Number.isFinite(w.date)?w.date:Date.now())+"\n\n"; // v49 QA: was the EXPORT day in UTC for every session, so the coach saw old sessions as "today"
 
   let gi=0;
   (w.groups||[]).forEach(g=>{
@@ -3354,18 +3354,29 @@ function coachBlockErrors(b,now){ if(!b||typeof b!=="object") return ["not an ob
   const dl=b.deload_week!=null?b.deload_week:b.deload; if(dl!=null&&(!Number.isInteger(dl)||dl<1||!Number.isInteger(b.weeks)||dl>b.weeks)) bad.push("deload_week must be a week number inside the block");
   return bad; }
 function normBlock(b){ const dl=b.deload_week!=null?b.deload_week:b.deload; return {name:noteText(b.name),weeks:b.weeks,start:b.start,goal:noteText(b.goal||""),targets:(b.targets||[]).map(noteText),deload:dl||null,t:Number.isFinite(b.t)?b.t:0}; }
-function newNoteId(){ return "n"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36); }
+// NOTE_MAX limits what the COACH may add; NOTE_KEEP is what is stored (merging two devices'
+// backups can go past 40 — v49 QA: the merge silently cut the backup's notes to fit 40).
+// GONE_KEEP: removed-note ids remembered so a restore can't bring them back (v49 QA: 200 ran out).
+const NOTE_KEEP=80, GONE_KEEP=2000; let NOTE_SEQ=0, COACH_DROPPED=0;
+// v49 QA: ids were time + 1 of 1,296 random values, so two notes made in the same Apply could
+// share an id (removing one removed both). Now a counter plus a check against every id in use.
+function freshNoteId(used){ let id; do{ id="n"+Date.now().toString(36)+(NOTE_SEQ++%1296).toString(36)+Math.floor(Math.random()*1296).toString(36); }while(used.has(id)); used.add(id); return id; }
+function newNoteId(c){ return freshNoteId(new Set(c.notes.map(n=>n.id).concat(c.gone))); }
 // The coach state, cleaned on every read: anything malformed (old app, hand-edited or hostile
-// backup) is dropped instead of crashing Today, Setup or the brief.
+// backup) is dropped instead of crashing Today, Setup or the brief. Times are never in the
+// future (v49 QA: a backup from a device with a wrong clock pinned the block and the check-in).
 function coachSt(){ const s=STATE.settings; let c=s.coach; if(!c||typeof c!=="object"||Array.isArray(c)) c=s.coach={};
+  const now=Date.now(); const past=v=>Number.isFinite(v)?Math.min(v,now):0;
   if(!Array.isArray(c.notes)) c.notes=[];
-  c.notes=c.notes.filter(n=>n&&typeof n.id==="string"&&/^n[a-z0-9]{1,16}$/.test(n.id)&&!coachNoteErrors(n).length).slice(0,NOTE_MAX)
-    .map(n=>Object.assign({id:n.id,t:Number.isFinite(n.t)?n.t:0,kind:n.kind,text:noteText(n.text)},n.review?{review:n.review}:{}));
-  c.block=(c.block&&!coachBlockErrors(c.block,null).length)?normBlock(c.block):null;
+  c.gone=[...new Set((Array.isArray(c.gone)?c.gone:[]).filter(x=>typeof x==="string"))].slice(-GONE_KEEP);
+  let notes=c.notes.filter(n=>n&&typeof n.id==="string"&&/^n[a-z0-9]{1,16}$/.test(n.id)&&!coachNoteErrors(n).length)
+    .map(n=>Object.assign({id:n.id,t:past(n.t),kind:n.kind,text:noteText(n.text)},n.review?{review:n.review}:{}));
+  const seen=new Set(); notes.forEach(n=>{ if(seen.has(n.id)) n.id=freshNoteId(new Set([...seen,...c.gone])); seen.add(n.id); }); // a shared id gets a fresh one, never dropped
+  if(notes.length>NOTE_KEEP){ const keep=new Set(notes.slice().sort((a,b)=>b.t-a.t).slice(0,NOTE_KEEP)); COACH_DROPPED+=notes.length-NOTE_KEEP; notes=notes.filter(n=>keep.has(n)); }
+  c.notes=notes;
+  c.block=(c.block&&!coachBlockErrors(c.block,null).length)?normBlock(c.block):null; if(c.block) c.block.t=past(c.block.t);
   if(!Number.isInteger(c.checkinDay)||c.checkinDay<0||c.checkinDay>6) c.checkinDay=0;
-  if(!Number.isFinite(c.lastCheckin)) c.lastCheckin=0;
-  if(!Number.isFinite(c.blockEnded)) c.blockEnded=0;
-  c.gone=(Array.isArray(c.gone)?c.gone:[]).filter(x=>typeof x==="string").slice(-200); // removed note ids: a restore must not bring them back
+  c.lastCheckin=past(c.lastCheckin); c.lastSkip=past(c.lastSkip); c.blockEnded=past(c.blockEnded);
   return c; }
 // Where today falls in a block: {before,inDays} | {wk,deload} | {done,daysOver}
 function blockWeek(b,now){ if(!b) return null; const st=parseYmd(b.start); if(st==null) return null;
@@ -3378,27 +3389,43 @@ function blockLine(b,now){ const w=blockWeek(b,now); if(!w) return "";
   if(w.done) return "finished — ask your coach about the next block";
   return "week "+w.wk+" of "+b.weeks+(w.deload?" · deload week":""); }
 // Due = the latest check-in day (today or earlier this week) has passed without a check-in.
-function checkinDue(now){ if(!feat("coach")||!STATE.workouts.some(w=>!w.ref)) return false; const c=coachSt();
+// A check-in up to 2 days early counts for that day (v49 QA: Saturday's check-in was asked
+// for again on Sunday).
+const CHECKIN_EARLY_DAYS=2;
+function checkinDue(now){ if(!feat("coach")||!STATE.workouts.some(w=>w&&!w.ref)) return false; const c=coachSt();
   const back=(new Date(now).getDay()-c.checkinDay+7)%7; const due=dayStart(dayStart(now)-back*DAY_MS+12*3600000);
-  return c.lastCheckin<due; }
-// Per exercise over the last `weeks`: best set per session (est. max for loaded sets, reps or
-// seconds otherwise). Sets done on a worn-muscle lighter day (cutFrom) are left out so a planned
-// dip never reads as a decline. Stalled = 4+ sessions and the last 3 never beat the best before them.
+  return Math.max(c.lastCheckin,c.lastSkip)<dayStart(due-CHECKIN_EARLY_DAYS*DAY_MS+12*3600000); } // a skip hides the card but isn't reported to the coach as a check-in (v49 QA)
+// Per exercise over the last `weeks`: best set per session, compared LIKE WITH LIKE (v49 QA):
+// sessions measured the same way as the latest one — weight (est. max), reps on the same band, or
+// seconds at the same load — and, for loaded lifts, a similar rep range (a goal change from 5s to
+// 12s otherwise read as a 15% drop; a harder band or a one-off weight vest read as a decline or
+// hid the lift). Lighter recovery-day sets (cutFrom) are left out unless lifted at the normal
+// weight or more. Stalled = 4+ comparable sessions and the last 3 never beat the best before them.
+// The returned list carries .notComparable: exercises whose recent sessions can't be compared yet.
 function liftTrends(now,weeks){ const since=now-weeks*7*DAY_MS; const by={};
-  STATE.workouts.forEach(w=>{ if(w.ref||!(w.date>since)) return; (w.exercises||[]).forEach(e=>{ const base=exById(e.id); if(!base||base.type!=="strength") return;
-    let best=null; (e.sets||[]).forEach(s=>{ if(!s.done||s.drop||s.cutFrom!=null) return; const wt=parseFloat(s.w), r=parseFloat(s.reps); if(!(r>0)) return;
-      const load=wt>0, c={load,sc:load?est1RM(wt,r):r,w:load?wt:0,r};
+  STATE.workouts.forEach(w=>{ if(!w||w.ref||!(w.date>since)) return; (w.exercises||[]).forEach(e=>{ if(!e) return; const base=exById(e.id); if(!base||base.type!=="strength") return;
+    const timed=base.metric==="time", req=base.requires||[], bandKind=req.includes("resistancebands")?"power":req.includes("hipbands")?"hip":null;
+    let best=null; (e.sets||[]).forEach(s=>{ if(!s||!s.done||s.drop) return; const wt=parseFloat(s.w), r=parseFloat(s.reps); if(!(r>0)) return;
+      if(s.cutFrom!=null&&!(wt>=parseFloat(s.cutFrom))) return;
+      const load=wt>0, band=bandKind?String(s.band||e.band||""):"";
+      const c={key:timed?"t"+(load?"@"+wt:""):load?"w":"r|"+band,load,timed,band,bandKind,w:load?wt:0,r,sc:timed?r:load?est1RM(wt,r):r};
       if(!best||(c.load&&!best.load)||(c.load===best.load&&c.sc>best.sc)) best=c; });
     if(best) (by[e.id]=by[e.id]||[]).push(Object.assign({date:w.date},best)); }); });
-  const out=[]; Object.keys(by).forEach(id=>{ let ss=by[id].sort((a,b)=>a.date-b.date); const anyLoad=ss.some(x=>x.load); ss=ss.filter(x=>x.load===anyLoad); if(ss.length<2) return;
-    const first=ss[0], last=ss[ss.length-1]; const pct=first.sc>0?(last.sc-first.sc)/first.sc*100:0;
+  const out=[], notComparable=[];
+  Object.keys(by).forEach(id=>{ const all=by[id].sort((a,b)=>a.date-b.date), last=all[all.length-1];
+    const ss=all.filter(x=>x.key===last.key&&(!x.load||x.timed||Math.abs(x.r-last.r)<=4));
+    if(ss.length<2){ if(all.length>=2) notComparable.push(id); return; }
+    const first=ss[0]; const pct=first.sc>0?(last.sc-first.sc)/first.sc*100:0;
     let status=pct>2?"up":"flat";
     if(ss.length>=4&&Math.max(...ss.slice(-3).map(x=>x.sc))<=Math.max(...ss.slice(0,-3).map(x=>x.sc))) status="stalled";
     if(pct<-5) status="down";
-    out.push({id,n:ss.length,first,last,pct,status,load:anyLoad}); });
-  return out.sort((a,b)=>b.n-a.n||b.last.date-a.last.date); }
+    out.push({id,n:ss.length,other:all.length-ss.length,first,last,pct,status,load:last.load,timed:last.timed}); });
+  out.sort((a,b)=>b.n-a.n||b.last.date-a.last.date); out.notComparable=notComparable; return out; }
+// What the app will suggest next for a loaded lift (the same incFor() the workout card uses),
+// so the coach quotes the app's jump instead of a rule of thumb (v49 QA).
+function nextStepLb(id){ const e=exById(id); if(!e) return 5; return incFor({barbell:isBarbellEx(e),muscles:[...(e.primary||[]),...(e.secondary||[])]}); }
 // The numbers section of the brief. Worked out here, once, from the same functions the app uses.
-function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const real=STATE.workouts.filter(w=>!w.ref&&Number.isFinite(w.date)); let t="";
+function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const real=STATE.workouts.filter(w=>w&&!w.ref&&Number.isFinite(w.date)); let t="";
   // strength and cardio counted apart: the plan's morning cardio slots are often done without
   // being logged, and a single total ("3 of 10") read as missed lifting sessions
   const STR=["push","pull","lower","core","custom"]; const plan=s.plan||{}; const slots=[];
@@ -3416,14 +3443,16 @@ function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const r
   Object.keys(BALANCE_TARGETS).forEach(k=>{ const b=BALANCE_TARGETS[k]; const top=b.top.reduce((x,m)=>x+(v28[m]||0),0), bot=b.bottom.reduce((x,m)=>x+(v28[m]||0),0); if(!top&&!bot) return;
     const r=top/Math.max(1,bot); t+="  Balance "+k+": "+r.toFixed(2)+" (target "+b.range[0]+"–"+b.range[1]+") → "+(r<b.range[0]?"LOW":r>b.range[1]?"HIGH":"ok")+"\n"; });
   const tr=liftTrends(now,8);
-  t+="\nLifts, last 8 weeks (best set per session; est. max = weight × (1 + reps/30); lighter recovery days left out):\n";
-  if(!tr.length) t+="  not enough repeat sessions yet\n";
-  tr.slice(0,18).forEach(x=>{ const e=exById(x.id); const lab=y=>y.load?(+y.w)+"×"+y.r:(e&&e.metric==="time"?y.r+"s":y.r+" reps");
-    t+="  "+(e?exDisplayName(e):x.id)+" ["+x.id+"]: "+x.n+" sessions · "+shortDate(x.first.date)+" "+lab(x.first)+" → "+shortDate(x.last.date)+" "+lab(x.last)+" · "+(x.load?"est. max ":"")+(x.pct>=0?"+":"")+x.pct.toFixed(0)+"% · "+x.status.toUpperCase()+"\n"; });
-  const sd=tr.filter(x=>x.status==="stalled"||x.status==="down"); if(sd.length) t+="  Stalled or down: "+sd.map(x=>{ const e=exById(x.id); return e?exDisplayName(e):x.id; }).join(", ")+"\n";
-  const prs=[]; real.filter(w=>w.date>now-7*DAY_MS).forEach(w=>(Array.isArray(w.prs)?w.prs:[]).forEach(p=>prs.push(p.name+" "+p.w+"×"+p.reps+" ("+shortDate(w.date)+")")));
+  t+="\nLifts, last 8 weeks (best set per session; est. max = weight × (1 + reps/30). Only sessions measured like the latest one are compared: same band, with or without added weight, a similar rep range. Lighter recovery days left out. \"next\" = the jump the app suggests when I reach the top of the rep range on every set):\n";
+  if(!tr.length) t+="  not enough comparable sessions yet\n";
+  const nmOf=id=>{ const e=exById(id); return e?exDisplayName(e):id; };
+  tr.slice(0,18).forEach(x=>{ const lab=y=>{ if(y.timed) return (y.load?(+y.w)+" lb × ":"")+y.r+"s"; if(y.load) return (+y.w)+"×"+y.r; const bd=y.band&&y.bandKind?bandById(y.bandKind,y.band):null; return y.r+" reps"+(bd?" ("+bd.name+" band)":""); };
+    t+="  "+nmOf(x.id)+" ["+x.id+"]: "+x.n+" sessions · "+shortDate(x.first.date)+" "+lab(x.first)+" → "+shortDate(x.last.date)+" "+lab(x.last)+" · "+(x.load&&!x.timed?"est. max ":"")+(x.pct>=0?"+":"")+x.pct.toFixed(0)+"% · "+x.status.toUpperCase()+(x.load&&!x.timed?" · next +"+nextStepLb(x.id)+" lb":"")+(x.other?" ("+x.other+" other session"+(x.other===1?"":"s")+" not comparable)":"")+"\n"; });
+  if(tr.notComparable.length) t+="  Changed recently, nothing to compare yet (new band, added weight or a new rep range): "+tr.notComparable.map(nmOf).join(", ")+"\n";
+  const sd=tr.filter(x=>x.status==="stalled"||x.status==="down"); if(sd.length) t+="  Stalled or down: "+sd.map(x=>nmOf(x.id)).join(", ")+"\n";
+  const prs=[]; real.filter(w=>w.date>now-7*DAY_MS).forEach(w=>(Array.isArray(w.prs)?w.prs:[]).forEach(p=>{ if(p&&typeof p==="object") prs.push(String(p.name||"?")+" "+p.w+"×"+p.reps+" ("+shortDate(w.date)+")"); }));
   t+="New bests in the last 7 days: "+(prs.length?prs.join(", "):"none")+".\n";
-  const rpeIn=(a,b)=>{ const xs=[]; real.forEach(w=>{ if(w.date>now-b*DAY_MS&&w.date<=now-a*DAY_MS) (w.exercises||[]).forEach(e=>{ const v=parseFloat(e.rpe); if(v>0) xs.push(v); }); }); return xs; };
+  const rpeIn=(a,b)=>{ const xs=[]; real.forEach(w=>{ if(w.date>now-b*DAY_MS&&w.date<=now-a*DAY_MS) (w.exercises||[]).forEach(e=>{ const v=e?parseFloat(e.rpe):0; if(v>0) xs.push(v); }); }); return xs; };
   const avg=xs=>(xs.reduce((a,b)=>a+b,0)/xs.length).toFixed(1); const r1=rpeIn(0,14), r0=rpeIn(14,28);
   t+=r1.length?"Effort (RPE I logged): last 2 weeks "+avg(r1)+" from "+r1.length+" rating"+(r1.length===1?"":"s")+(r0.length?"; the 2 weeks before "+avg(r0):"")+".\n":"Effort: no RPE logged in the last 2 weeks.\n";
   if(feat("bw")){ const bw=(STATE.bw||[]).filter(x=>x&&Number.isFinite(x.t)&&parseFloat(x.w)>0).sort((a,b)=>b.t-a.t);
@@ -3446,7 +3475,7 @@ const COACH_RULES=[
   "Keep replies short and phone-readable: what to do first, then why, in plain words.",
   "Weekly set targets and balance are my coaching standard (in COACH'S NUMBERS). Don't change them; point out when I'm off them.",
   "The app plans my sessions itself (each day's must-have exercises, pairing and order rules). Steer it with prefer/avoid, pin, ban, settings and the weekly plan. Build a workout only for a one-off or when I ask.",
-  "Progression is the app's: when I reach the top of the rep range on every set it adds 5 lb (10 lb on barbell lower-body lifts). Don't give me different weight jumps. For a stalled lift, change reps, the exercise or the volume instead.",
+  "Progression is the app's: when I reach the top of the rep range on every set, the workout card suggests the next weight (the \"next +N lb\" step listed for each lift in COACH'S NUMBERS). Use those steps, not your own weight jumps. For a stalled lift, change reps, the exercise or the volume instead.",
   "Never coach through sharp or worsening pain, numbness, or joint pain that changes how I move: swap or rest it, and tell me to see a doctor or physical therapist if it is severe or lasts more than a week. Normal muscle soreness is fine.",
   "Explain every change in your reply before it appears in the rackroll block. Ask me first before changing my goal, my weekly plan days or my banned exercises.",
   "Training blocks: set one when we agree on a 4–8 week focus, with the deload week (usually the last). The app shows the week and the deload, but it does not lighten sessions by itself: in a deload week, tell me what to change or give me deload workouts.",
@@ -3516,7 +3545,9 @@ function coachBrief(kind,opts){
 }
 // Pull the ```rackroll block (or a bare {"v":1,"actions":[...]} object) out of Claude's reply.
 function coachExtract(text){ const s=String(text||"");
-  const m=s.match(/```\s*rackroll\s*([\s\S]*?)```/i); let body=m?m[1]:null;
+  // the LAST rackroll block: the brief asks for one at the end, so an example quoted earlier in
+  // the reply is not the one applied (v49 QA: the first block was used)
+  const all=[...s.matchAll(/```\s*rackroll\s*([\s\S]*?)```/gi)]; let body=all.length?all[all.length-1][1]:null;
   if(!body){ const i=s.indexOf("{"), j=s.lastIndexOf("}"); if(i>=0&&j>i&&/"actions"\s*:/.test(s)) body=s.slice(i,j+1); }
   if(!body) return {error:"No ```rackroll block found in that text."};
   try{ const d=JSON.parse(body.trim()); if(!d||!Array.isArray(d.actions)) return {error:"The block has no \"actions\" list."}; return {data:d}; }
@@ -3576,7 +3607,7 @@ function coachPlan(d){
       if(cst.notes.length-notesRemoved.size+pendNotes.length>=NOTE_MAX){ out.skipped.push("Coach note \""+text.slice(0,60)+"\": the notes are full ("+NOTE_MAX+"). Remove old ones first."); return; }
       pendNotes.push(low); const review=a.review||""; const nk=a.kind;
       out.changes.push({kind:"note",desc:"Coach note ("+COACH_NOTE_KINDS[nk].toLowerCase()+"): "+text+(review?" — review "+shortDate(parseYmd(review)):""),apply:()=>{
-        const cc=coachSt(); cc.notes.push(Object.assign({id:newNoteId(),t:Date.now(),kind:nk,text},review?{review}:{})); }}); return; }
+        const cc=coachSt(); cc.notes.push(Object.assign({id:newNoteId(cc),t:Date.now(),kind:nk,text},review?{review}:{})); }}); return; }
     if(kind==="block"){ if(blockSeen){ out.skipped.push("Training block: only one per reply — the first one is used."); return; }
       const errs=coachBlockErrors(a,Date.now()); if(errs.length){ out.skipped.push("Training block: "+errs.join("; ")+"."); return; }
       blockSeen=true; const nb=normBlock(a); const cur=cst.block;
@@ -3669,7 +3700,7 @@ function coachApply(plan){
 }
 // Returns true when the brief left the app (shared or copied). A check-in counts as done only then:
 // cancelling the share sheet leaves the Today reminder up.
-async function coachExport(kind,opts){ const t=coachBrief(kind,opts); let sent=false;
+async function coachExport(kind,opts){ let t; try{ t=coachBrief(kind,opts); }catch(err){ toast("Couldn’t build the coach brief: "+((err&&err.message)||err)); return false; } let sent=false;
   try{ if(navigator.share){ await navigator.share({title:"Rack & Roll coach brief",text:t}); sent=true; } }catch(e){ if(e&&e.name==="AbortError") return false; }
   if(!sent){ if(copyText(t)){ toast("Coach brief copied — paste it into Claude"); sent=true; } else { toast("Couldn’t share or copy the brief"); return false; } }
   if(kind==="checkin"){ coachSt().lastCheckin=Date.now(); pSet(); render(); }
@@ -3743,8 +3774,9 @@ function openSync(){
     <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" data-action="importdata">Import &amp; merge</button><button class="btn ghost sm" data-action="closemodal" style="margin-left:auto">Close</button></div></div>`;
   m.classList.add("show");
 }
+let IMPORT_NOTICE=""; // anything a merge had to leave out, added to the "Imported" toast (v49 QA: no silent drops)
 function importData(json){
-  let d; try{ d=JSON.parse(json); }catch(e){ return false; }
+  IMPORT_NOTICE=""; let d; try{ d=JSON.parse(json); }catch(e){ return false; }
   if(!d||typeof d!=="object") return false;
   if(Array.isArray(d.workouts)){
     // Restored backups can predate the legs_quad/legs_post -> lower merge; migrate on the
@@ -3766,17 +3798,23 @@ function importData(json){
     if(Array.isArray(d.settings.customExercises)){ const byId={}; (STATE.settings.customExercises||[]).forEach(x=>{ if(x&&x.id) byId[x.id]=x; }); d.settings.customExercises.forEach(x=>{ if(x&&typeof x.id==="string"&&/^cx_[a-z0-9_]{2,30}$/.test(x.id)) byId[x.id]=x; }); STATE.settings.customExercises=Object.values(byId); mergeCustomExercises(); }
     // v49 coach memory: notes merge by id (a note removed on either side stays removed), the
     // newer block wins (an "End block" newer than the backup's block is kept), latest check-in wins.
-    { const b=d.settings.coach; if(b&&typeof b==="object"&&!Array.isArray(b)){ const c=coachSt();
-      const gone=new Set(c.gone.concat(Array.isArray(b.gone)?b.gone.filter(x=>typeof x==="string"):[]));
-      const have=new Set(c.notes.map(n=>n.id));
-      (Array.isArray(b.notes)?b.notes:[]).forEach(n=>{ if(n&&typeof n.id==="string"&&/^n[a-z0-9]{1,16}$/.test(n.id)&&!have.has(n.id)&&!gone.has(n.id)&&!coachNoteErrors(n).length){ c.notes.push(n); have.add(n.id); } });
+    // v49 QA: times from a backup are capped at now (a wrong clock pinned the block); this
+    // device's removals go LAST so the size cap trims the backup's oldest first; the same text
+    // is not added twice; a different note that happens to share an id gets a fresh id.
+    { const b=d.settings.coach; if(b&&typeof b==="object"&&!Array.isArray(b)){ const c=coachSt(); const past=v=>Number.isFinite(v)?Math.min(v,Date.now()):0;
+      const gone=new Set((Array.isArray(b.gone)?b.gone.filter(x=>typeof x==="string"):[]).concat(c.gone));
+      const byId=new Map(c.notes.map(n=>[n.id,n])), texts=new Set(c.notes.map(n=>n.text.toLowerCase()));
+      (Array.isArray(b.notes)?b.notes:[]).forEach(n=>{ if(!n||typeof n.id!=="string"||!/^n[a-z0-9]{1,16}$/.test(n.id)||gone.has(n.id)||coachNoteErrors(n).length) return;
+        const tx=noteText(n.text), low=tx.toLowerCase(); if(texts.has(low)) return;
+        const id=byId.has(n.id)?freshNoteId(new Set([...byId.keys(),...gone])):n.id;
+        const nn=Object.assign({},n,{id,text:tx,t:past(n.t)}); c.notes.push(nn); byId.set(id,nn); texts.add(low); });
       c.notes=c.notes.filter(n=>!gone.has(n.id)); c.gone=[...gone];
-      if(b.block&&!coachBlockErrors(b.block,null).length){ const bt=Number.isFinite(b.block.t)?b.block.t:0;
-        if(bt>Math.max(c.block?c.block.t:0,c.blockEnded)) c.block=normBlock(b.block); }
-      if(Number.isFinite(b.blockEnded)&&b.blockEnded>c.blockEnded){ c.blockEnded=b.blockEnded; if(c.block&&c.block.t<b.blockEnded) c.block=null; }
+      if(b.block&&!coachBlockErrors(b.block,null).length){ const bt=past(b.block.t);
+        if(bt>Math.max(c.block?c.block.t:0,c.blockEnded)) c.block=Object.assign(normBlock(b.block),{t:bt}); }
+      const be=past(b.blockEnded); if(be>c.blockEnded){ c.blockEnded=be; if(c.block&&c.block.t<be) c.block=null; }
       if(Number.isInteger(b.checkinDay)&&b.checkinDay>=0&&b.checkinDay<=6) c.checkinDay=b.checkinDay;
-      if(Number.isFinite(b.lastCheckin)) c.lastCheckin=Math.max(c.lastCheckin,b.lastCheckin);
-      coachSt(); } }
+      c.lastCheckin=Math.max(c.lastCheckin,past(b.lastCheckin)); c.lastSkip=Math.max(c.lastSkip,past(b.lastSkip));
+      COACH_DROPPED=0; coachSt(); if(COACH_DROPPED) IMPORT_NOTICE=COACH_DROPPED+" oldest coach note"+(COACH_DROPPED===1?"":"s")+" dropped (limit "+NOTE_KEEP+")"; } }
   }
   if(Array.isArray(d.templates)&&d.templates.length){ const have=new Set((STATE.templates||[]).map(t=>t.id)); d.templates.forEach(t=>{ if(t&&t.id&&!have.has(t.id)) STATE.templates.push(t); }); pTpl(); }
   if(Array.isArray(d.bw)&&d.bw.length){ const seen=new Set((STATE.bw||[]).map(x=>x.t)); STATE.bw=[...(STATE.bw||[]),...d.bw.filter(x=>x&&x.t&&!seen.has(x.t))].sort((a,b)=>b.t-a.t); pBW(); }
@@ -3856,7 +3894,7 @@ view.addEventListener("click",e=>{
   if(a==="startwo"){ STATE.current.startedAt=Date.now(); HR.readings=[]; HR._lastP=0; delete STATE.current.hrStats; ensureAudio(); pCur(); renderToday(); return; }
   if(a==="connecthr"){ connectHR(); return; }
   if(a==="importfile"){ let inp=document.getElementById("fileIn"); if(!inp){ inp=document.createElement("input"); inp.type="file"; inp.accept="application/json,.json"; inp.id="fileIn"; inp.style.display="none"; document.body.appendChild(inp);
-      inp.addEventListener("change",()=>{ const f=inp.files&&inp.files[0]; if(!f){ return; } const rd=new FileReader(); rd.onload=()=>{ if(importData(String(rd.result))){ STATE.tab="log"; render(); toast("Imported & merged from file"); } else toast("Couldn’t read that file"); }; rd.readAsText(f); inp.value=""; }); }
+      inp.addEventListener("change",()=>{ const f=inp.files&&inp.files[0]; if(!f){ return; } const rd=new FileReader(); rd.onload=()=>{ if(importData(String(rd.result))){ STATE.tab="log"; render(); toast("Imported & merged from file"+(IMPORT_NOTICE?" — "+IMPORT_NOTICE:"")); } else toast("Couldn’t read that file"); }; rd.readAsText(f); inp.value=""; }); }
     inp.click(); return; }
   if(a==="exhist"){ renderExHistModal(act.dataset.id); return; }
   if(a==="movegroup"){ const id=act.dataset.id; UI.moveGroupOpen=(UI.moveGroupOpen===id)?null:id; renderToday(); return; }
@@ -4016,7 +4054,7 @@ view.addEventListener("click",e=>{
   if(a==="sharebk"){ doBackup({}); return; }
   if(a==="coachexport"){ coachExport("general"); return; }
   if(a==="coachcheckin"){ coachExport("checkin"); return; }
-  if(a==="coachskip"){ coachSt().lastCheckin=Date.now(); pSet(); renderToday(); toast("Check-in skipped this week"); return; }
+  if(a==="coachskip"){ coachSt().lastSkip=Date.now(); pSet(); renderToday(); toast("Check-in skipped this week"); return; }
   if(a==="coachaskmenu"){ openCoachAsk(); return; }
   if(a==="coachdebrief"){ const w=STATE.workouts.filter(x=>!x.ref)[+act.dataset.i]; if(w) coachExport("debrief",{w}); return; }
   if(a==="coachdebriefx"){ UI.debriefFor=null; renderLog(); return; }
