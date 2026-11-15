@@ -2,12 +2,25 @@ MISTAKE LOG — self-check file, not for human reading. Newest first.
 Standing rule: before any build/code change, grep this file (tags below) as a
 visible tool call. Grep again before shipping. No visible tool call = not done.
 
-TAGS (newest first): computed-weight-not-checked-loadable > numbers-for-one-data-shape > merge-assumed-small-and-honest > shipped-before-qa > claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
+TAGS (newest first): inline-comment-swallowed-code > computed-weight-not-checked-loadable > numbers-for-one-data-shape > merge-assumed-small-and-honest > shipped-before-qa > claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
 core-day-heuristic > threshold-drift-after-input-change > two-formulas-diverge >
 n1-extrapolation > used-approx-not-authoritative-field > global-const-half-wired >
 built-not-tested-on-real-data > cap-extrapolated-no-data > wrong-role-in-formula >
 silent-reject-no-retry > rank-not-guarantee > guarantee-undone-downstream >
 soft-weight-not-a-ceiling > hard-cap-fallback-fires-always > misdiagnosed-twice
+
+---
+TAG: inline-comment-swallowed-code
+IF: adding a // comment to a line of index.html (the app is many statements per line)
+WHAT: v51 draft: appended "// v51: sled lengths ..." mid-line in condRounds; it commented out
+     the rest of the line, including `if(m){ ... return n; }`, so every "8 × ..." plan logged
+     1 round. Also: a cardio-minutes total used the app timer (8 s for a session logged
+     afterwards) while 17:06 was logged in the block; caught on the real backup, not in tests.
+WHY: edited a long one-line function as if the comment ended the statement; trusted the
+     timer field without looking at real sessions (same root as used-approx-not-authoritative-field)
+RESULT: caught by the suite (3 fails) and the real-backup brief check before shipping
+FIX: inside a line, use /* */ or put the comment on its own line; after any comment edit, read
+     the whole line back. For any duration/total, look at real sessions' fields first.
 
 ---
 TAG: computed-weight-not-checked-loadable

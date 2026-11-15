@@ -56,6 +56,9 @@ to match.
 ## 7. Reps and rest (Reduce bodyweight goal)
 - Big lifts 6–10 reps, 1:00 rest. Accessories 3 × 15–20, 0:45. Isolations 3 × 10–12, 0:40.
   Core 3 × 12–20, 0:35.
+- A coach training block can set its own rep ranges per kind (compound, accessory, isolation,
+  core; 1–30 reps, at most 10 apart) while it runs; rest stays as above and the goal's ranges
+  return when the block ends (user, 2026-11-15, v51).
 
 ## 8. Progression
 - Clear the top of the rep range on every set: go up next time.

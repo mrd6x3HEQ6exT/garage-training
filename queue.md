@@ -1,11 +1,13 @@
-QUEUE — approved work not yet built. Newest first. Check alongside mistake.md before
-any build session. Remove an item once it ships (note the build number).
+QUEUE — work not yet built. Newest first. Check alongside mistake.md before any build
+session. A build "yes" includes every buildable item here (user, 2026-11-15); items waiting
+on the user stay. Remove an item once it ships (note the build number).
 
 ---
 NOTED: 2026-11-15 — Training Coach (option A, share/paste, no API key) SHIPPED v49. Items 16
 (deload week builds lighter sessions) and 17 (weight steps: user has 0.5/1/2.5/5 lb change
 plates; COACHING.md §8 rewritten to the new rule) SHIPPED v50, with the Today reply card and
-due-notes card. Still open, not approved: block rep ranges driving the planner.
+due-notes card. Block rep ranges driving the planner SHIPPED v51 (with coach cardio sessions,
+the KB Iron Trident, and new exercises going through the app session).
 
 ---
 QUEUED: 2026-11-14 — app review. Items 1, 2, 3, 4, 9, 10, 11, 12 SHIPPED v47; items 6, 7, 8 and

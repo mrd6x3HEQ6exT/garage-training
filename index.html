@@ -422,7 +422,7 @@ a.btn{text-decoration:none}
 const MEM={};
 const hasStore=typeof window!=="undefined"&&window.storage&&typeof window.storage.get==="function";
 const LS=(()=>{ try{ const k="__rr_probe"; window.localStorage.setItem(k,"1"); window.localStorage.removeItem(k); return window.localStorage; }catch(e){ return null; } })();
-const BUILD="v50";
+const BUILD="v51";
 function lsGet(k){ if(!LS) return null; try{ const v=LS.getItem(k); return v!=null?JSON.parse(v):null; }catch(e){ return null; } }
 function lsSet(k,v){ if(!LS) return; try{ LS.setItem(k,JSON.stringify(v)); }catch(e){} }
 async function loadKey(k){
@@ -655,6 +655,9 @@ const EXERCISES=[
   X("kneel_woodchop","Kneeling woodchopper","core","core",["core"],["shoulders"],["kettlebell"],[],{cfx:"rotation",cue:"Tall kneeling kills the leg drive — rotate from the trunk, not the hips."}),
   X("kb_halo_chop","KB halo chop","core","core",["core"],["shoulders"],["kettlebell"],[],{cfx:"rotation",cue:"Halo around the head, then chop down across the body."}),
   X("kb_side_swing","KB side swing","core","core",["core"],["glutes"],["kettlebell"],[],{cfx:"rotation",cue:"Swing the bell laterally across the body, braced — control the deceleration."}),
+  // v51 (user, 2026-11-15): seated, slow hip-to-hip carry, the bell set down at each stop —
+  // not the fast loaded twist. Rotation family below, so never with the Russian twist or halo chop.
+  X("kb_iron_trident","KB Iron Trident","core","core",["core"],["shoulders"],["kettlebell"],[],{cfx:"rotation",cue:"Sit tall, knees bent. Lift the bell from beside one hip, set it down between your feet, then beside the other hip — slow, no twisting momentum. 1 rep = one side to the other."}),
   X("woodchop_low_high","Low-to-high cable woodchop","core","core",["core"],["shoulders"],["cable_low"],["cable_low"],{cfx:"rotation",cue:"Start low, drive up and across to the opposite shoulder."}),
   // ===== CORE — anti-lateral =====
   X("kb_oh_march","KB single-arm overhead march","core","core",["core"],["shoulders"],["kettlebell"],[],{cfx:"antilat",cue:"Bell locked out overhead one side only, march — resist the side bend.",metric:"time",unilateral:true}),
@@ -946,7 +949,10 @@ function exInjuryHits(e){ const inj=STATE.settings.injuries||[]; if(!inj.length)
   if(inj.includes("knee")&&pat==="lunge") out.push("knee"); // v43: squats are NOT a knee flag (user wants squats; only split squats / lunges)
   return out; }
 function injFactor(e){ return (feat("injury")&&exInjuryHits(e).length)?0.10:1; }
-function schemeFor(role){ const base=SCHEME[role]||SCHEME.accessory; const g=goalDef(); if(g.scheme&&g.scheme[role]){ const a=g.scheme[role]; return {sets:base.sets,reps:a[0],rest:fmt(a[1]),restSec:a[1]}; } return base; }
+function schemeFor(role){ const base=SCHEME[role]||SCHEME.accessory; const g=goalDef(); let out=base; if(g.scheme&&g.scheme[role]){ const a=g.scheme[role]; out={sets:base.sets,reps:a[0],rest:fmt(a[1]),restSec:a[1]}; }
+  // v51 (queue): a running training block's rep ranges replace the goal's (rest stays the goal's,
+  // so session sizing doesn't change); buildLoggable rescales the weight to the new range.
+  const br=blockRepsNow(role,Date.now()); return br?Object.assign({},out,{reps:br}):out; }
 const PLATE_SIZES=[45,25,10,5,2.5,1,0.5];
 const POWER_BANDS=[
   {id:"y",name:"3X-Light",css:"#E8C13A",color:"yellow",lbs:"5–15 lb"},
@@ -1296,11 +1302,13 @@ function platesSingle(total){
   return {plates:out,remainder:rem,total:out.reduce((a,b)=>a+b,0)};
 }
 function condRounds(proto){ if(!proto) return 1; const s=String(proto);
-  let m=s.match(/(\d+)\s*(?:×|x|rounds|rd|sets|intervals|laps|trips)/i); if(m){ const n=+m[1]; if(n>=2&&n<=30) return n; }
+  let m=s.match(/(\d+)\s*(?:×|x|rounds|rd|sets|intervals|laps|trips|lengths)/i); /* v51: sled "8 lengths" = 8 rows to log (was 1) */ if(m){ const n=+m[1]; if(n>=2&&n<=30) return n; }
   m=s.match(/(\d+)\s*min\s*EMOM/i); if(m){ const n=+m[1]; if(n>=2&&n<=30) return n; }
   m=s.match(/EMOM[^0-9]*(\d+)/i); if(m){ const n=+m[1]; if(n>=2&&n<=30) return n; }
   return 1; }
-function buildCond(c,duration){ const m=COND_META[c.id]||{}; const fields=m.fields||[{k:"result",l:"Result"}]; const proto=c.proto[duration]; const n=condRounds(proto);
+function buildCond(c,duration){ const m=COND_META[c.id]||{}; const fields=m.fields||[{k:"result",l:"Result"}];
+  // v51: a coach cardio session can be 10–90 min; the drills' plans exist for 30/45/60, so use the nearest
+  const pk=[30,45,60].reduce((a,b)=>Math.abs(b-duration)<Math.abs(a-duration)?b:a,45); const proto=c.proto[duration]||c.proto[pk]; const n=condRounds(proto);
   // Prefill from the last logged instance of this drill (same carry-forward strength gets
   // via buildLoggable) — load and each result field, per set, so a metcon comes up filled
   // with last time's numbers instead of blank. Falls back to the last completed set when
@@ -1636,7 +1644,7 @@ const SIM_GROUPS=[
   ["back_ext","superman"],                                                      // spinal extension / erectors
   // --- CORE ---
   ["cable_crunch","decline_situp","decline_crunch_wt","plate_oh_situp"],        // loaded spinal flexion
-  ["decline_russian","kneel_woodchop","kb_halo_chop"],                          // rotation, trunk-driven
+  ["decline_russian","kneel_woodchop","kb_halo_chop","kb_iron_trident"],        // rotation, trunk-driven
   ["woodchop","woodchop_low_high"],                                             // cable chops
   ["pallof_kneel","sa_cable_press","cable_antirot_hold"],                       // anti-rotation (band pallof + cable presses/holds)
   ["hollow","bench_pullover_hollow","dragon_flag"],                             // hollow/anti-extension holds
@@ -3348,6 +3356,43 @@ const COACH_SETTINGS={
 const COACH_PATTERNS=["horiz_push","vert_push","horiz_pull","vert_pull","squat","hinge","calf","arms","abduction","core"];
 const COACH_ROLES=["compound","accessory","isolation","core"];
 const COACH_FOCI=["push","pull","lower","core","custom"];
+// v51 (user, 2026-11-15: "it should recommend cardio workouts"): Claude's cardio sessions and
+// finishers. Each block is a conditioning drill from the library with Claude's own target.
+const CARDIO_FOCI=["bike","ski","sledS","ruck","metcon"], COACH_CARDIO_MAX=8;
+// Check Claude's cardio blocks; returns the usable ones ({c,name,target,rounds,min}), skipped ones explained.
+function coachCardioBlocks(list,label,owned,blocked,skipped){ const out=[]; if(list==null) return out;
+  if(!Array.isArray(list)){ skipped.push(label+": blocks must be a list."); return out; }
+  if(list.length>COACH_CARDIO_MAX) skipped.push(label+": only the first "+COACH_CARDIO_MAX+" blocks are used.");
+  list.slice(0,COACH_CARDIO_MAX).forEach((b,i)=>{ const where=label+" block "+(i+1);
+    if(!b||typeof b!=="object"||Array.isArray(b)){ skipped.push(where+": not an object."); return; }
+    const id=typeof b.id==="string"?b.id:""; const c=EXERCISES.find(e=>e.id===id&&e.type==="conditioning"&&!e.retired);
+    if(!c){ const e=usableEx(id); skipped.push(where+": "+(e?e.name+" is a lifting exercise — put it in a workout's groups":"unknown cardio drill \""+id.slice(0,40)+"\"")+"."); return; }
+    if(!exAvailable(c,owned)){ skipped.push(where+": no gear switched on for "+c.name+"."); return; }
+    if(blocked.has(c.id)){ skipped.push(where+": "+c.name+" is banned."); return; }
+    if(b.rounds!=null&&!(Number.isInteger(b.rounds)&&b.rounds>=1&&b.rounds<=30)){ skipped.push(where+" ("+c.name+"): rounds must be a whole number from 1 to 30."); return; }
+    if(b.min!=null&&!(typeof b.min==="number"&&b.min>0&&b.min<=120)){ skipped.push(where+" ("+c.name+"): min must be 1–120 minutes."); return; }
+    const target=noteText(typeof b.target==="string"?b.target:"").slice(0,120)||c.proto[30];
+    out.push({c,name:noteText(typeof b.name==="string"?b.name:"").slice(0,40)||c.name,target,rounds:b.rounds!=null?b.rounds:condRounds(target),min:b.min!=null?Math.round(b.min):null}); });
+  return out; }
+// A cardio block as the Today card logs it: like the app's own machine sessions (a unique id, the
+// library drill as base), so two blocks of one drill (warm-up and steady) stay separate.
+let CARDIO_SEQ=0;
+function coachCondBlock(sp){ const m=COND_META[sp.c.id]||{}; const fields=(m.fields||[{k:"result",l:"Result"}]).map(f=>Object.assign({},f));
+  return {id:"cc_"+Date.now()+"_"+(CARDIO_SEQ++)+"_"+Math.floor(Math.random()*999),base:sp.c.id,custom:true,name:sp.name,proto:sp.target,rounds:sp.rounds,estMin:sp.min,muscles:(sp.c.muscles||["cond"]).slice(),weighted:!!m.weighted,loadCap:m.loadCap||null,fields}; }
+function condBlockSets(c,n){ const sets=[]; let lw="";
+  if(c.weighted){ const prev=lastCond(c.base)||STATE.workouts.reduce((a,w)=>a||(w.ref?null:(w.conditioning||[]).find(x=>x&&x.base===c.base&&(x.sets||[]).some(s=>s&&s.done&&s.w))),null);
+    const ps=prev?(prev.sets||[]).filter(s=>s&&s.done&&s.w):[]; if(ps.length) lw=String(ps[ps.length-1].w); }
+  for(let i=0;i<n;i++){ const s=mkCondSet(c.fields); s.w=lw; sets.push(s); } return sets; }
+// Load a saved workout (My Workouts) as today's. v51: a function (was inline in the click handler) so
+// tests reach it; cardio blocks keep their rounds and the cardio / hard-day / metcon flags come along.
+function loadTemplate(t){ const exercises=(t.items||[]).map(id=>{ const ex=exById(id); return ex?buildLoggable(ex):null; }).filter(Boolean); const have=new Set(exercises.map(e=>e.id));
+  const groups=(t.groups||[]).map(g=>({type:g.type,items:g.items.filter(id=>have.has(id))})).filter(g=>g.items.length); have.forEach(id=>{ if(!groups.some(g=>g.items.includes(id))) groups.push({type:"straight",items:[id]}); });
+  const conditioning=(t.conds||[]).map(x=>{ if(x&&x.c){ const c=JSON.parse(JSON.stringify(x.c)); c.id="cc_"+Date.now()+"_"+(CARDIO_SEQ++)+"_"+Math.floor(Math.random()*999); const n=Number.isInteger(c.rounds)&&c.rounds>=1&&c.rounds<=30?c.rounds:condRounds(c.proto); c.sets=condBlockSets(c,n); return c; } const c=EXERCISES.find(e=>e.id===x); return c?buildCond(c,t.duration):null; }).filter(Boolean);
+  STATE.current=Object.assign({id:"w"+Date.now(),date:Date.now(),focus:t.focus,focusName:t.name,duration:t.duration,mode:t.mode,exercises,conditioning,groups,note:"",fromTpl:t.id},t.cardio?{cardio:true,hardDay:!!t.hardDay}:{},t.metcon?{metcon:true}:{});
+  normalizeGroupSets(STATE.current); pCur(); }
+// The session's focus when Claude leaves it out: the one machine all blocks use, else Metcon.
+function cardioFocusOf(specs){ const f=specs.map(sp=>{ const r=sp.c.requires||[]; return r.includes("echobike")?"bike":r.includes("skierg")?"ski":r.includes("sled")?"sledS":sp.c.id==="ruck"?"ruck":"metcon"; });
+  return f.every(x=>x===f[0])?f[0]:"metcon"; }
 function knownCaps(){ const s=new Set(); DEFAULT_EQUIPMENT.concat(STATE.equipment||[]).forEach(x=>(x.caps||[]).forEach(c=>s.add(c))); return s; }
 // custom exercises live in STATE.settings.customExercises (so backups carry them) and are
 // merged into EXERCISES. They are flagged custom:true and never enter the generator or the
@@ -3419,8 +3464,20 @@ function coachBlockErrors(b,now){ if(!b||typeof b!=="object") return ["not an ob
   if(b.goal!=null&&(typeof b.goal!=="string"||noteText(b.goal).length>200)) bad.push("goal must be text up to 200 characters");
   if(b.targets!=null&&(!Array.isArray(b.targets)||b.targets.length>6||b.targets.some(x=>typeof x!=="string"||!noteText(x)||noteText(x).length>80))) bad.push("targets must be up to 6 lines of up to 80 characters");
   const dl=b.deload_week!=null?b.deload_week:b.deload; if(dl!=null&&(!Number.isInteger(dl)||dl<1||!Number.isInteger(b.weeks)||dl>b.weeks)) bad.push("deload_week must be a week number inside the block");
+  if(b.reps!=null){ if(typeof b.reps!=="object"||Array.isArray(b.reps)||!Object.keys(b.reps).length) bad.push("reps must be like {\"compound\":\"6–8\"}");
+    else Object.keys(b.reps).forEach(k=>{ if(!BLOCK_REP_ROLES.includes(k)) bad.push("reps: unknown kind \""+String(k).slice(0,20)+"\" (use "+BLOCK_REP_ROLES.join(", ")+")"); else if(!repRange(b.reps[k])) bad.push("reps "+k+" must be a range like \"8–12\" (1 to 30, at most 10 apart)"); }); }
   return bad; }
-function normBlock(b){ const dl=b.deload_week!=null?b.deload_week:b.deload; return {name:noteText(b.name),weeks:b.weeks,start:b.start,goal:noteText(b.goal||""),targets:(b.targets||[]).map(noteText),deload:dl||null,t:Number.isFinite(b.t)?b.t:0}; }
+// v51 (queue): a block can set the rep range per kind of exercise; the planner uses it while the block runs
+const BLOCK_REP_ROLES=["compound","accessory","isolation","core"];
+function repRange(v){ const m=typeof v==="string"?v.trim().match(/^(\d{1,2})\s*[–-]\s*(\d{1,2})$/):null; if(!m) return null; const a=+m[1], b=+m[2];
+  return (a>=1&&b<=30&&a<b&&b-a<=10)?a+"–"+b:null; }
+function normBlock(b){ const dl=b.deload_week!=null?b.deload_week:b.deload; const reps={};
+  if(b.reps&&typeof b.reps==="object"&&!Array.isArray(b.reps)) BLOCK_REP_ROLES.forEach(k=>{ const r=repRange(b.reps[k]); if(r) reps[k]=r; });
+  return Object.assign({name:noteText(b.name),weeks:b.weeks,start:b.start,goal:noteText(b.goal||""),targets:(b.targets||[]).map(noteText),deload:dl||null,t:Number.isFinite(b.t)?b.t:0},Object.keys(reps).length?{reps}:{}); }
+function blockRepsText(b){ return b&&b.reps?BLOCK_REP_ROLES.filter(k=>b.reps[k]).map(k=>k+" "+b.reps[k]).join(", "):""; }
+// the block's rep range for this kind of exercise, only while the block is running (not before, not after)
+function blockRepsNow(role,now){ if(!STATE.settings) return null; const b=coachSt().block; if(!b||!b.reps||!b.reps[role]) return null;
+  const w=blockWeek(b,now); return (w&&w.wk)?b.reps[role]:null; }
 // NOTE_MAX limits what the COACH may add; NOTE_KEEP is what is stored (merging two devices'
 // backups can go past 40 — v49 QA: the merge silently cut the backup's notes to fit 40).
 // GONE_KEEP: removed-note ids remembered so a restore can't bring them back (v49 QA: 200 ran out).
@@ -3499,6 +3556,34 @@ function liftTrends(now,weeks){ const since=now-weeks*7*DAY_MS; const by={};
 // What the app will suggest next for a loaded lift (the same nextLoad() the workout card uses),
 // so the coach quotes the app's weight instead of a rule of thumb (v49 QA).
 function nextStepLb(id,base){ const e=exById(id); if(!e) return null; return nextLoad({id,barbell:isBarbellEx(e),muscles:[...(e.primary||[]),...(e.secondary||[])]},base); }
+// v51: the cardio part of COACH'S NUMBERS — how much, how hard, and each drill's logged results over
+// 8 weeks (per session: rounds done and the totals of what was logged, so the coach can recommend
+// cardio from what I actually did). Blocks are grouped by their library drill (base for app/coach blocks).
+function cardioNumbers(real,now,isC){ let t="";
+  const c28=real.filter(w=>w.date>now-28*DAY_MS&&isC(w)); const hard=c28.filter(w=>w.hardDay).length;
+  // minutes: the time logged in the blocks or the app's timer, whichever is longer (the timer reads
+  // 8 s for a session logged afterwards — real backup, Oct 13); the planned length if neither reaches a minute
+  const loggedSec=w=>(w.conditioning||[]).reduce((a,c)=>a+(c&&Array.isArray(c.sets)?c.sets.reduce((b,s)=>{ const v=s&&s.done&&s.vals?parseSmartTime(s.vals.time):null; return b+(v||0); },0):0),0);
+  const mins=c28.reduce((a,w)=>{ const sec=Math.max(loggedSec(w),w.actualSec>0?w.actualSec:0); return a+(sec>=60?sec/60:(+w.duration||0)); },0);
+  const fin=real.filter(w=>w.date>now-28*DAY_MS&&!isC(w)&&(w.conditioning||[]).some(c=>c&&(c.sets||[]).some(s=>s&&s.done))).length;
+  t+="Cardio sessions, last 4 weeks: "+c28.length+(c28.length?" ("+hard+" hard/interval, "+(c28.length-hard)+" steady), about "+Math.round(mins)+" min (logged time; the planned length where none was logged)":"")+". Lifting sessions with cardio logged after the lifting: "+fin+".\n";
+  const by={};
+  real.filter(w=>w.date>now-56*DAY_MS).forEach(w=>{ const per={};
+    (w.conditioning||[]).forEach(c=>{ if(!c||typeof c!=="object") return; const key=String(c.base||c.id||""); const done=(Array.isArray(c.sets)?c.sets:[]).filter(s=>s&&s.done); if(!key||!done.length) return;
+      const p=per[key]=per[key]||{date:w.date,rounds:0,w:0,tot:{},lab:{}}; p.rounds+=done.length;
+      (Array.isArray(c.fields)?c.fields:[]).forEach(f=>{ if(f&&f.k) p.lab[f.k]=String(f.l||f.k); });
+      done.forEach(s=>{ const lw=parseFloat(s.w); if(lw>p.w) p.w=lw;
+        Object.keys(s.vals&&typeof s.vals==="object"?s.vals:{}).forEach(k=>{ const v=s.vals[k]; if(v==null||v==="") return;
+          if(k==="time"){ const sec=parseSmartTime(v); if(sec!=null) p.tot.time=(p.tot.time||0)+sec; }
+          else{ const n=parseFloat(v); if(!(isFinite(n)&&n>0)) return; if(k==="level") p.tot.level=Math.max(p.tot.level||0,n); else p.tot[k]=(p.tot[k]||0)+n; } }); }); });
+    Object.keys(per).forEach(k=>(by[k]=by[k]||[]).push(per[k])); });
+  const keys=Object.keys(by).sort((a,b)=>by[b].length-by[a].length);
+  t+="Cardio by drill, last 8 weeks (per session: rounds done and the totals I logged; the plan changes between sessions, so read them with the targets in MY LAST SESSIONS):\n";
+  if(!keys.length) t+="  no cardio logged in the app yet\n";
+  const lab=p=>p.rounds+" round"+(p.rounds===1?"":"s")+(p.w?" @ "+p.w+" lb":"")+Object.keys(p.tot).map(k=>", "+(k==="time"?"time "+fmtSmartTime(Math.round(p.tot.time)):(p.lab[k]||k).toLowerCase()+" "+(Math.round(p.tot[k]*100)/100))).join("");
+  keys.slice(0,12).forEach(k=>{ const xs=by[k].sort((a,b)=>a.date-b.date), f=xs[0], l=xs[xs.length-1]; const e=exById(k);
+    t+="  "+(e?e.name:k)+" ["+k+"]: "+xs.length+" session"+(xs.length===1?"":"s")+" · "+(xs.length>1?shortDate(f.date)+" "+lab(f)+" → ":"")+shortDate(l.date)+" "+lab(l)+"\n"; });
+  return t; }
 // The numbers section of the brief. Worked out here, once, from the same functions the app uses.
 function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const real=STATE.workouts.filter(w=>w&&!w.ref&&Number.isFinite(w.date)); let t="";
   // strength and cardio counted apart: the plan's morning cardio slots are often done without
@@ -3509,6 +3594,7 @@ function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const r
   const isC=w=>!!w.cardio||(!STR.includes(w.focus)&&!(w.exercises||[]).length);
   const wk=[0,1,2,3].map(i=>{ const ws=real.filter(w=>w.date>now-(i+1)*7*DAY_MS&&w.date<=now-i*7*DAY_MS); const c=ws.filter(isC).length; return {s:ws.length-c,c}; });
   t+="Sessions logged in the last 7 days: "+wk[0].s+" strength"+(slots.length?" (plan: "+pS+" a week)":"")+", "+wk[0].c+" cardio"+(slots.length?" (plan: "+pC+" a week)":"")+". The 3 weeks before (newest first): strength "+wk.slice(1).map(x=>x.s).join(", ")+"; cardio "+wk.slice(1).map(x=>x.c).join(", ")+". Cardio I did without logging it in the app isn't counted.\n";
+  t+=cardioNumbers(real,now,isC);
   const lastW=real.reduce((a,w)=>!a||w.date>a.date?w:a,null), firstW=real.reduce((a,w)=>!a||w.date<a.date?w:a,null);
   const ago=lastW?Math.max(0,Math.round((dayStart(now)-dayStart(lastW.date))/DAY_MS)):0;
   t+=lastW?"Last session: "+shortDate(lastW.date)+" ("+(lastW.focusName||lastW.focus||"session")+"), "+(ago===0?"today":ago===1?"yesterday":ago+" days ago")+".\n":"No sessions logged yet.\n";
@@ -3536,7 +3622,7 @@ function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const r
   return t; }
 // What each kind of brief asks for, so the user doesn't have to type the request.
 const COACH_ASKS={
-  checkin:"Weekly check-in. Using COACH'S NUMBERS and your coach notes: 1) how my week went, in 2–3 lines; 2) what is progressing and what has stalled; 3) at most 3 changes for next week, each with one line of why; 4) update your coach notes (add what we decide, remove what is done or out of date). For every note marked DUE do exactly one: note_review with a new date if it still applies, note_remove if it is done, or note_remove plus a new note if it changed; a DUE note left alone shows on my Today screen every day. If a training block is running, say where I am in it and whether it is on track.",
+  checkin:"Weekly check-in. Using COACH'S NUMBERS and your coach notes: 1) how my week went, in 2–3 lines; 2) what is progressing and what has stalled; 3) at most 3 changes for next week, each with one line of why; 4) my cardio for next week: which days, how hard and how long (as cardio actions or plan changes if it should differ from what the app builds); 5) update your coach notes (add what we decide, remove what is done or out of date). For every note marked DUE do exactly one: note_review with a new date if it still applies, note_remove if it is done, or note_remove plus a new note if it changed; a DUE note left alone shows on my Today screen every day. If a training block is running, say where I am in it and whether it is on track.",
   review:"Some coach notes are due for review (marked DUE). Go through them with me: what still applies, what changes and what is done. For every DUE note do exactly one: note_review with a new date if it still applies, note_remove if it is done, or note_remove plus a new note if it changed. A DUE note left alone shows on my Today screen every day.",
   debrief:"Debrief THE SESSION TO DEBRIEF: what went well, anything that looks off (missed reps, effort, a skipped exercise, my note), and the target for next time on its main lifts. Keep it short. Add a watch note only if something needs following up.",
   short:"I'm short on time today; I'll tell you how many minutes I have. If I've started, tell me which exercises and sets to keep and which to skip so I finish in time (I'll do it in the app). If I haven't started, give me a shorter workout as a workout action.",
@@ -3554,7 +3640,9 @@ const COACH_RULES=[
   "Progression is the app's: when I reach the top of the rep range on every set, the workout card suggests the next weight (the \"next N lb\" listed for each lift in COACH'S NUMBERS; bars go up about "+STEP_PCT.bar*100+"%, "+STEP_PCT.big*100+"% on squats and hinges, using my change plates). Use those weights, not your own jumps. For a stalled lift, change reps, the exercise or the volume instead.",
   "Never coach through sharp or worsening pain, numbness, or joint pain that changes how I move: swap or rest it, and tell me to see a doctor or physical therapist if it is severe or lasts more than a week. Normal muscle soreness is fine.",
   "Explain every change in your reply before it appears in the rackroll block. Ask me first before changing my goal, my weekly plan days or my banned exercises.",
-  "Training blocks: set one when we agree on a 4–8 week focus, with the deload week (usually the last). In the deload week the app plans every exercise itself with one set fewer (never under 2) and about 10% less weight (on dumbbells, kettlebells and the vest: the next lighter one I own if it is within about 20%, otherwise the same weight), no drop sets, then returns to the normal weights the week after, so don't send deload workouts unless I ask.",
+  "Training blocks: set one when we agree on a 4–8 week focus, with the deload week (usually the last). A block can also set the rep ranges the app plans while it runs (reps); the app adjusts the weights to them. In the deload week the app plans every exercise itself with one set fewer (never under 2) and about 10% less weight (on dumbbells, kettlebells and the vest: the next lighter one I own if it is within about 20%, otherwise the same weight), no drop sets, then returns to the normal weights the week after, so don't send deload workouts unless I ask.",
+  "Coach my cardio too: recommend sessions that fit my goal, my recovery and my lifting days (keep hard intervals off the day before Lower and away from sore legs), using the cardio numbers and CARDIO I CAN DO. Steer the weekly AM cardio with the plan action; send a cardio action (or a workout finisher) when you want a specific session.",
+  "You can recommend a new exercise, but you can't add it: the app's developer checks each one first. Use an \"App request: new exercise\" section in your reply (see HOW TO HELP ME).",
   "If something in this brief looks wrong (a weight, missing sessions), say so instead of building on it."];
 function coachBrief(kind,opts){
   kind=hasOwnKey(COACH_ASKS,kind)?kind:"general"; opts=opts||{};
@@ -3565,24 +3653,28 @@ function coachBrief(kind,opts){
   t+="== HOW TO HELP ME ==\n"+
 "You are my strength and conditioning coach. I train alone in a garage gym with the equipment below and log every session in the Rack & Roll app. Use everything in this brief: your notes, goal, weekly plan, the app's numbers, recovery, recent sessions (weights, reps, effort) and the exercise list.\n"+
 "Coaching rules:\n"+COACH_RULES.map((r,i)=>"  "+(i+1)+". "+r).join("\n")+"\n"+
-"Give specific, practical answers. When you suggest workouts or changes, use ONLY exercise ids from \"EXERCISES I CAN DO\" (or define a custom exercise, below).\n"+
+"Give specific, practical answers. When you suggest workouts or changes, use ONLY ids from \"EXERCISES I CAN DO\" (lifting) and \"CARDIO I CAN DO\" (cardio and conditioning).\n"+
+"New exercises are added by the app's developer, not by you. If one would help, add a section at the end of your reply, before the rackroll block, titled \"App request: new exercise\": its name, what it trains, the equipment it needs, why it helps me, and a how-to link if you have one. I'll take it to the developer.\n"+
 "To change the app, end your reply with ONE code block that starts with ```rackroll and holds JSON like this:\n"+
 "{\"v\":1,\"actions\":[ ... ]}\n"+
 "Actions (use any number):\n"+
 "  {\"do\":\"workout\",\"name\":\"Push - heavy\",\"focus\":\"push\",\"duration\":45,\"groups\":[[\"bb_bench\"],[\"db_ohp\",\"lat_raise\"]],\"save\":false}\n"+
 "     groups = the order; 1 id = straight sets, 2-3 ids = superset/circuit. focus: "+COACH_FOCI.join(" | ")+". duration: 30 | 45 | 60.\n"+
 "     save:false loads it as today's workout; save:true adds it to My Workouts.\n"+
+"     Optional \"finisher\": cardio blocks (the same shape as in the cardio action below) done after the lifting, e.g. \"finisher\":[{\"id\":\"sled_sprint\",\"target\":\"6 lengths light and fast, walk back\",\"rounds\":6}]\n"+
 "  {\"do\":\"ban\",\"ids\":[...]}  {\"do\":\"unban\",\"ids\":[...]}  {\"do\":\"pin\",\"ids\":[...]}  {\"do\":\"unpin\",\"ids\":[...]}\n"+
 "  {\"do\":\"prefer\",\"ids\":[...]} (comes up more)  {\"do\":\"avoid\",\"ids\":[...]} (comes up less)  {\"do\":\"neutral\",\"ids\":[...]}\n"+
 "  {\"do\":\"setting\",\"key\":\"<"+Object.keys(COACH_SETTINGS).join(" | ")+">\",\"value\":...}  (goal values: "+Object.keys(GOALS).join(", ")+")\n"+
 "  {\"do\":\"plan\",\"day\":\"Wed\",\"am\":\"bike\",\"pm\":\"push\"}  (day: "+COACH_DAYS.join("/")+"; slot values: any focus id below or \"\" to clear; leave a slot out to keep it)\n"+
-"  {\"do\":\"custom_exercise\",\"id\":\"cx_short_name\",\"name\":\"...\",\"pattern\":\"<"+COACH_PATTERNS.join(" | ")+">\",\"role\":\"<"+COACH_ROLES.join(" | ")+">\",\"primary\":[\"<muscle>\"],\"secondary\":[...],\"requires\":[\"<equipment capability>\"],\"cue\":\"one line\"}\n"+
-"     muscles: "+MUSCLE_ORDER.join(", ")+". requires = capabilities from MY EQUIPMENT. A custom exercise can then be used in a workout action.\n"+
-"  {\"do\":\"remove_custom\",\"id\":\"cx_...\"}\n"+
+"  {\"do\":\"cardio\",\"name\":\"Bike intervals\",\"focus\":\"bike\",\"duration\":30,\"hard\":true,\"save\":false,\"blocks\":[{\"id\":\"bike_ss\",\"name\":\"Warm-up\",\"target\":\"5 min easy\",\"min\":5},{\"id\":\"bike_int\",\"name\":\"Intervals\",\"target\":\"10 × 40s hard / 80s easy\",\"rounds\":10,\"min\":20},{\"id\":\"bike_ss\",\"name\":\"Cool-down\",\"target\":\"5 min easy\",\"min\":5}]}\n"+
+"     A cardio or conditioning session (ids from CARDIO I CAN DO, up to "+COACH_CARDIO_MAX+" blocks in order). target = what to do, in words (up to 120 characters); rounds = how many rounds I log (1-30; default: read from the target, else 1); min = minutes the block takes; name = a label (default: the drill's name).\n"+
+"     focus: "+CARDIO_FOCI.join(" | ")+" (leave it out and the app picks from the blocks). duration: 10-90 minutes. hard: true for an interval/hard day, false for steady. save works as for workout.\n"+
+"  {\"do\":\"remove_custom\",\"id\":\"cx_...\"}  (only for an exercise marked (custom) in EXERCISES I CAN DO)\n"+
 "  {\"do\":\"note\",\"kind\":\"<goal | decision | watch>\",\"text\":\"one or two sentences\",\"review\":\"2026-12-01\"}  (your memory; review is optional; at most "+NOTE_MAX+" notes)\n"+
 "  {\"do\":\"note_remove\",\"id\":\"<note id from COACH NOTES>\"}\n"+
 "  {\"do\":\"note_review\",\"id\":\"<note id>\",\"review\":\""+ymdOf(now+14*DAY_MS)+"\"}  (a note that still applies: new review date after today, or \"\" for none)\n"+
-"  {\"do\":\"block\",\"name\":\"Fat-loss base\",\"weeks\":6,\"start\":\""+ymdOf(now)+"\",\"goal\":\"one line\",\"targets\":[\"up to 6 short lines\"],\"deload_week\":6}  (weeks 2-16; start within 4 weeks of today; replaces any running block)\n"+
+"  {\"do\":\"block\",\"name\":\"Fat-loss base\",\"weeks\":6,\"start\":\""+ymdOf(now)+"\",\"goal\":\"one line\",\"targets\":[\"up to 6 short lines\"],\"deload_week\":6,\"reps\":{\"compound\":\"6–8\",\"accessory\":\"12–15\"}}  (weeks 2-16; start within 4 weeks of today; replaces any running block)\n"+
+"     reps is optional: the rep range the app plans while the block runs, per kind of exercise ("+BLOCK_REP_ROLES.join(", ")+"; 1-30, at most 10 apart). Kinds left out keep my goal's range; the app adjusts the weights to the new range.\n"+
 "  {\"do\":\"end_block\"}\n"+
 "The app shows me every change before applying it. Leave the block out when you're only answering a question.\n\n";
   if(COACH_ASKS[kind]) t+="== WHAT I WANT NOW ==\n"+COACH_ASKS[kind]+"\n\n";
@@ -3590,11 +3682,12 @@ function coachBrief(kind,opts){
   if(!c.notes.length) t+="  none yet\n";
   c.notes.forEach(n=>{ const rv=n.review?parseYmd(n.review):null; t+="  ["+n.id+"] "+COACH_NOTE_KINDS[n.kind]+(n.t?" · "+shortDate(n.t):"")+": "+n.text+(rv!=null?" (review "+shortDate(rv)+(rv<=dayStart(now)?" — DUE":"")+")":"")+"\n"; });
   t+="\n== TRAINING BLOCK ==\n";
-  if(c.block){ const b=c.block; t+="  "+b.name+": "+blockLine(b,now)+" · "+b.weeks+" weeks from "+shortDate(parseYmd(b.start))+(b.deload?" · deload week "+b.deload:"")+"\n"+(b.goal?"  Goal: "+b.goal+"\n":"")+(b.targets.length?"  Targets: "+b.targets.join("; ")+"\n":""); }
+  if(c.block){ const b=c.block; t+="  "+b.name+": "+blockLine(b,now)+" · "+b.weeks+" weeks from "+shortDate(parseYmd(b.start))+(b.deload?" · deload week "+b.deload:"")+"\n"+(b.reps?"  Rep ranges the app plans while the block runs: "+blockRepsText(b)+" (other kinds: my goal's)\n":"")+(b.goal?"  Goal: "+b.goal+"\n":"")+(b.targets.length?"  Targets: "+b.targets.join("; ")+"\n":""); }
   else t+="  none running\n";
   t+="Last check-in: "+(c.lastCheckin?shortDate(c.lastCheckin):"none yet")+".\n\n";
   t+="== MY SETUP ==\n";
   t+="Goal: "+G.name+" — "+(G.blurb||"")+"\n";
+  t+="Planned now (sets × reps, rest): "+BLOCK_REP_ROLES.map(k=>{ const sc=schemeFor(k); return k+" "+sc.sets+" × "+sc.reps+", "+sc.rest; }).join(" · ")+"\n";
   t+="Session length (what the app will build): Push "+resolvedDuration("push")+" min, Pull "+resolvedDuration("pull")+" min, Lower "+resolvedDuration("lower")+" min. Style: "+(G.circuit?"circuits (set by goal)":G.straight?"straight sets (set by goal)":s.mode)+". Experience: "+(s.experience||"?")+".\n";
   t+="Bike intervals "+(s.bikeWork||40)+"s work / "+(s.bikeRest||80)+"s rest; SkiErg "+(s.skiWork||30)+"s / "+(s.skiRest||30)+"s.\n";
   if(feat("planner")){ t+="Weekly plan:\n"; COACH_DAYS.forEach((d,i)=>{ const p=(s.plan||{})[i]||{}; if(p.am||p.pm) t+="  "+d+": "+(p.am?"AM "+((FOCI[p.am]||{}).name||p.am):"")+(p.am&&p.pm?" · ":"")+(p.pm?"PM "+((FOCI[p.pm]||{}).name||p.pm):"")+"\n"; }); }
@@ -3618,6 +3711,11 @@ function coachBrief(kind,opts){
   t+="\n== EXERCISES I CAN DO (id | name | pattern | role | muscles: main / helpers | equipment) ==\n";
   EXERCISES.filter(e=>e.type==="strength"&&!e.retired&&exAvailable(e,owned)&&!blocked.has(e.id)).forEach(e=>{
     t+=e.id+" | "+exDisplayName(e)+(e.custom?" (custom)":"")+" | "+e.pattern+" | "+e.role+" | "+(e.primary||[]).join(",")+" / "+(e.secondary||[]).join(",")+" | "+(e.requires||[]).join(",")+"\n"; });
+  // v51: the coach recommends cardio too — every conditioning drill I can do, with what I log for it
+  t+="\n== CARDIO I CAN DO (id | name | I log | load | the app's own plan for a 30, 45 and 60 min session) ==\n";
+  t+="Heart-rate zones: "+[1,2,3,4,5].map(z=>zTxt(z)).join(" · ")+"\n";
+  EXERCISES.filter(e=>e.type==="conditioning"&&!e.retired&&exAvailable(e,owned)&&!blocked.has(e.id)).forEach(e=>{ const m=COND_META[e.id]||{};
+    t+=e.id+" | "+e.name+" | "+(m.fields||[{l:"Result"}]).map(f=>f.l).join(", ")+" | "+(m.weighted?(m.loadCap||"weighted"):"-")+" | "+[30,45,60].map(d=>d+": "+e.proto[d]).join(" · ")+"\n"; });
   return t;
 }
 // Pull the ```rackroll block (or a bare {"v":1,"actions":[...]} object) out of Claude's reply.
@@ -3640,12 +3738,10 @@ function coachPlan(d){
   // v48 (QA): work out the library AS IT WILL BE after Apply, so the preview matches what
   // Apply does: custom adds/updates (new definition wins) and removals in this same reply.
   const pendingCustom=new Map(), removed=new Set();
-  acts.filter(a=>a&&a.do==="custom_exercise").forEach(a=>{
-    const errs=customDefErrors(a); const name=a&&typeof a.name==="string"?a.name.trim():"";
-    if(errs.length){ out.skipped.push("Custom exercise "+(name||String(a&&a.id||"?"))+": "+errs.join("; ")); return; }
-    if(pendingCustom.has(a.id)){ out.skipped.push("Custom exercise "+name+": defined twice in this reply — the first one is used."); return; }
-    if(pendingCustom.size+(s.customExercises||[]).filter(x=>!x.retired&&x.id!==a.id).length>=CUSTOM_MAX){ out.skipped.push("Custom exercise "+name+": the limit of "+CUSTOM_MAX+" custom exercises is reached."); return; }
-    pendingCustom.set(a.id,normCustomDef(a)); });
+  // v51 (user, 2026-11-15): the coach may recommend new exercises, but each one is checked by the app
+  // developer first and added to the library there — an import never adds or changes one.
+  acts.filter(a=>a&&a.do==="custom_exercise").forEach(a=>{ const name=a&&typeof a.name==="string"?noteText(a.name).slice(0,60):"";
+    out.skipped.push("New exercise "+(name||String(a&&a.id||"?").slice(0,40))+": new exercises are checked by the app developer first. Take Claude's request there."); });
   acts.filter(a=>a&&a.do==="remove_custom").forEach(a=>{ const id=typeof a.id==="string"?a.id:""; const e=exById(id);
     if(!e||!e.custom||e.retired){ out.skipped.push("Remove custom: no custom exercise \""+id+"\"."); return; }
     if(pendingCustom.has(id)){ out.skipped.push("Remove custom "+e.name+": it is also added in this reply — kept."); return; }
@@ -3674,6 +3770,17 @@ function coachPlan(d){
   acts.filter(a=>a&&a.do==="note_remove").forEach(a=>{ const id=typeof a.id==="string"?a.id:""; const n=cst.notes.find(x=>x.id===id);
     if(!n){ out.skipped.push("Remove note: no coach note \""+id.slice(0,40)+"\"."); return; } if(notesRemoved.has(id)) return; notesRemoved.add(id);
     out.changes.push({kind:"note_remove",desc:"Remove coach note: "+n.text,apply:()=>{ const cc=coachSt(); cc.notes=cc.notes.filter(x=>x.id!==id); cc.gone.push(id); }}); });
+  // v48 (QA): logged CARDIO rounds and a note count as progress too (v47 checked only strength
+  // sets, so a half-done bike session was replaced and lost). Only ONE workout can be today's: a
+  // second "load" in the same reply is saved instead (v47 loaded both and lost the first).
+  // v51: shared by the workout and cardio actions.
+  const cur=STATE.current;
+  const progress=!!(cur&&((cur.exercises||[]).some(e=>(e.sets||[]).some(x=>x.done))||(cur.conditioning||[]).some(c=>c.done||(c.sets||[]).some(x=>x.done))||String(cur.note||"").trim()));
+  const loadSlot=a=>{ const second=a.save!==true&&!progress&&out.changes.some(c=>(c.kind==="workout"||c.kind==="cardio")&&c.load); const save=a.save===true||progress||second;
+    return {save,why:progress&&a.save!==true?" (saved, not loaded: today's workout already has logged work)":second?" (saved: only one workout can be loaded)":(!save&&cur?" (replaces today's unfinished workout)":"")}; };
+  // bans as they will be after this reply (a cardio drill banned or unbanned in the same reply)
+  const blockedNow=new Set(s.blocked||[]);
+  acts.forEach(a=>{ if(a&&(a.do==="ban"||a.do==="unban")&&Array.isArray(a.ids)) a.ids.slice(0,200).forEach(id=>{ if(typeof id==="string"){ if(a.do==="ban") blockedNow.add(id); else blockedNow.delete(id); } }); });
   acts.forEach(a=>{
     if(!a||typeof a!=="object"){ out.skipped.push("An action that isn't an object."); return; }
     const kind=a.do;
@@ -3696,7 +3803,7 @@ function coachPlan(d){
     if(kind==="block"){ if(blockSeen){ out.skipped.push("Training block: only one per reply — the first one is used."); return; }
       const errs=coachBlockErrors(a,Date.now()); if(errs.length){ out.skipped.push("Training block: "+errs.join("; ")+"."); return; }
       blockSeen=true; const nb=normBlock(a); const cur=cst.block;
-      out.changes.push({kind:"block",desc:(cur?"Replace training block “"+cur.name+"” with “":"Start training block “")+nb.name+"”: "+nb.weeks+" weeks from "+shortDate(parseYmd(nb.start))+(nb.deload?", deload in week "+nb.deload:"")+(nb.goal?" — "+nb.goal:""),apply:()=>{
+      out.changes.push({kind:"block",desc:(cur?"Replace training block “"+cur.name+"” with “":"Start training block “")+nb.name+"”: "+nb.weeks+" weeks from "+shortDate(parseYmd(nb.start))+(nb.deload?", deload in week "+nb.deload:"")+(nb.reps?", reps "+blockRepsText(nb):"")+(nb.goal?" — "+nb.goal:""),apply:()=>{
         coachSt().block=Object.assign({},nb,{t:Date.now()}); }}); return; }
     if(kind==="end_block"){ if(!cst.block){ out.skipped.push("End block: no training block is running."); return; }
       if(blockSeen){ out.skipped.push("End block: this reply already starts a new block, which replaces it."); return; }
@@ -3749,22 +3856,31 @@ function coachPlan(d){
       if(!cleanGroups.length){ out.skipped.push("Workout: no usable exercises."); return; }
       const name=(typeof a.name==="string"&&a.name.trim()?a.name.trim():(FOCI[focus].name+" (Claude)")).slice(0,60);
       const n=cleanGroups.reduce((x,g)=>x+g.length,0);
-      // v48 (QA): logged CARDIO rounds and a note count as progress too (v47 checked only
-      // strength sets, so a half-done bike session was replaced and lost)
-      const cur=STATE.current;
-      const progress=!!(cur&&((cur.exercises||[]).some(e=>(e.sets||[]).some(x=>x.done))||(cur.conditioning||[]).some(c=>c.done||(c.sets||[]).some(x=>x.done))||String(cur.note||"").trim()));
-      // only ONE workout can be today's: a second "load" in the same reply is saved instead
-      // (v47 loaded both, so the first was silently thrown away)
-      const second=a.save!==true&&!progress&&out.changes.some(c=>c.kind==="workout"&&c.load);
-      const save=a.save===true||progress||second;
-      out.changes.push({kind,load:!save,desc:(save?"Save to My Workouts":"Load as today's workout")+": "+name+" — "+n+" exercise"+(n===1?"":"s")+", "+dur+" min"+(progress&&a.save!==true?" (saved, not loaded: today's workout already has logged work)":second?" (saved: only one workout can be loaded)":(!save&&cur?" (replaces today's unfinished workout)":"")),apply:()=>{
+      const fin=coachCardioBlocks(a.finisher,"Workout "+name+" finisher",owned,blockedNow,out.skipped); // v51
+      const sl=loadSlot(a);
+      out.changes.push({kind,load:!sl.save,desc:(sl.save?"Save to My Workouts":"Load as today's workout")+": "+name+" — "+n+" exercise"+(n===1?"":"s")+(fin.length?" + finisher: "+fin.map(x=>x.name+" ("+x.target+")").join(", "):"")+", "+dur+" min"+sl.why,apply:()=>{
         const tg=cleanGroups.map(g=>({type:g.length===1?"straight":(g.length===2?"superset":"circuit"),items:g.slice()}));
-        const items=cleanGroups.flat();
-        if(save){ if(!STATE.templates) STATE.templates=[]; STATE.templates.unshift({id:"t"+Date.now()+Math.floor(Math.random()*1000),name,focus,focusName:name,duration:dur,mode:s.mode,items,groups:tg,conds:[],fromClaude:true}); return; }
+        const items=cleanGroups.flat(); const blocks=fin.map(coachCondBlock);
+        if(sl.save){ if(!STATE.templates) STATE.templates=[]; STATE.templates.unshift({id:"t"+Date.now()+Math.floor(Math.random()*1000),name,focus,focusName:name,duration:dur,mode:s.mode,items,groups:tg,conds:blocks.map(c=>({c})),fromClaude:true}); return; }
         const exercises=items.map(id=>{ const e=exById(id); return e?buildLoggable(e):null; }).filter(Boolean);
         if(exercises.length!==items.length) throw new Error("an exercise in Claude's workout is no longer in the library");
-        STATE.current={id:"w"+Date.now(),date:Date.now(),focus,focusName:name,duration:dur,mode:s.mode,exercises,conditioning:[],groups:tg,note:"",fromClaude:true};
+        STATE.current={id:"w"+Date.now(),date:Date.now(),focus,focusName:name,duration:dur,mode:s.mode,exercises,conditioning:blocks.map(c=>Object.assign(c,{sets:condBlockSets(c,c.rounds)})),groups:tg,note:"",fromClaude:true};
         normalizeGroupSets(STATE.current); }}); return; }
+    // v51: a cardio / conditioning session Claude designs (loaded today or saved to My Workouts)
+    if(kind==="cardio"){
+      const specs=coachCardioBlocks(Array.isArray(a.blocks)?a.blocks:[],"Cardio",owned,blockedNow,out.skipped);
+      if(!specs.length){ out.skipped.push("Cardio"+(typeof a.name==="string"?" "+noteText(a.name).slice(0,40):"")+": no usable blocks."); return; }
+      let focus=cardioFocusOf(specs);
+      if(a.focus!=null){ if(CARDIO_FOCI.includes(a.focus)&&own(FOCI,a.focus)) focus=a.focus; else out.skipped.push("Cardio: focus must be one of "+CARDIO_FOCI.join(", ")+" — "+FOCI[focus].name+" used."); }
+      const sumMin=specs.every(x=>x.min)?specs.reduce((x,y)=>x+y.min,0):null;
+      let dur=Number.isInteger(a.duration)&&a.duration>=10&&a.duration<=90?a.duration:null;
+      if(dur==null){ if(a.duration!=null) out.skipped.push("Cardio: duration must be 10–90 minutes — "+(sumMin&&sumMin<=90?sumMin:30)+" used."); dur=sumMin&&sumMin>=10&&sumMin<=90?sumMin:30; }
+      const hard=a.hard===true; const name=(typeof a.name==="string"&&noteText(a.name)?noteText(a.name):(FOCI[focus].name+" (Claude)")).slice(0,60);
+      const sl=loadSlot(a); const mode=focus==="metcon"?"circuit":"strength";
+      out.changes.push({kind,load:!sl.save,desc:(sl.save?"Save to My Workouts":"Load as today's cardio")+": "+name+" — "+specs.map(x=>x.name+" ("+x.target+")").join(", ")+" · "+dur+" min, "+(hard?"hard/intervals":"steady")+sl.why,apply:()=>{
+        const blocks=specs.map(coachCondBlock);
+        if(sl.save){ if(!STATE.templates) STATE.templates=[]; STATE.templates.unshift({id:"t"+Date.now()+Math.floor(Math.random()*1000),name,focus,focusName:name,duration:dur,mode,items:[],groups:[],conds:blocks.map(c=>({c})),cardio:true,hardDay:hard,metcon:focus==="metcon",fromClaude:true}); return; }
+        STATE.current=Object.assign({id:"w"+Date.now(),date:Date.now(),focus,focusName:name,duration:dur,mode,cardio:true,hardDay:hard,exercises:[],conditioning:blocks.map(c=>Object.assign(c,{sets:condBlockSets(c,c.rounds)})),groups:[],note:"",fromClaude:true},focus==="metcon"?{metcon:true}:{}); }}); return; }
     out.skipped.push("Unknown action \""+String(kind)+"\".");
   });
   return out;
@@ -4027,8 +4143,8 @@ view.addEventListener("click",e=>{
   if(a==="reloadapp"){ toast("Fetching the latest…"); try{ if("serviceWorker" in navigator){ navigator.serviceWorker.getRegistrations().then(rs=>{ rs.forEach(r=>r.update()); setTimeout(()=>location.reload(),400); }).catch(()=>location.reload()); } else location.reload(); }catch(e){ location.reload(); } return; }
   if(a==="ungroup"){ const gi=+act.dataset.gi; const g=STATE.current.groups[gi]; if(!g||g.items.length<2) return; const straight=g.items.map(id=>({type:"straight",items:[id]})); STATE.current.groups.splice(gi,1,...straight); pCur(); renderToday(); toast("Split into straight sets"); return; }
   if(a==="condstart"){ const c=STATE.current.conditioning[+act.dataset.ci]; c._running=true; c._lapStart=Date.now(); renderToday(); return; }
-  if(a==="savetpl"){ if(!STATE.current) return; const name=(prompt("Name this workout:",STATE.current.focusName||"My Workout")||"").trim(); if(!name) return; const t={id:"t"+Date.now(),name,focus:STATE.current.focus,focusName:STATE.current.focusName,duration:STATE.current.duration,mode:STATE.current.mode,items:STATE.current.exercises.map(e=>e.id),groups:JSON.parse(JSON.stringify(STATE.current.groups||[])),conds:(STATE.current.conditioning||[]).map(c=>c.custom?{c:{id:c.id,base:c.base,custom:true,name:c.name,proto:c.proto,muscles:c.muscles,weighted:c.weighted,loadCap:c.loadCap,fields:c.fields}}:c.id)}; if(!STATE.templates) STATE.templates=[]; STATE.templates.unshift(t); pTpl(); toast("Saved to My Workouts"); return; }
-  if(a==="loadtpl"){ const t=(STATE.templates||[]).find(x=>x.id===act.dataset.id); if(!t) return; const exercises=t.items.map(id=>{ const ex=exById(id); return ex?buildLoggable(ex):null; }).filter(Boolean); const have=new Set(exercises.map(e=>e.id)); const groups=(t.groups||[]).map(g=>({type:g.type,items:g.items.filter(id=>have.has(id))})).filter(g=>g.items.length); have.forEach(id=>{ if(!groups.some(g=>g.items.includes(id))) groups.push({type:"straight",items:[id]}); }); const conditioning=(t.conds||[]).map(x=>{ if(x&&x.c){ const c=JSON.parse(JSON.stringify(x.c)); c.id="cc_"+Date.now()+"_"+Math.floor(Math.random()*999); const n=condRounds(c.proto); c.sets=[]; for(let i=0;i<n;i++) c.sets.push(mkCondSet(c.fields)); return c; } const c=EXERCISES.find(e=>e.id===x); return c?buildCond(c,t.duration):null; }).filter(Boolean); STATE.current={id:"w"+Date.now(),date:Date.now(),focus:t.focus,focusName:t.name,duration:t.duration,mode:t.mode,exercises,conditioning,groups,note:"",fromTpl:t.id}; normalizeGroupSets(STATE.current); pCur(); STATE.tab="today"; render(); toast("Loaded "+t.name); return; }
+  if(a==="savetpl"){ if(!STATE.current) return; const name=(prompt("Name this workout:",STATE.current.focusName||"My Workout")||"").trim(); if(!name) return; const t={id:"t"+Date.now(),name,focus:STATE.current.focus,focusName:STATE.current.focusName,duration:STATE.current.duration,mode:STATE.current.mode,items:STATE.current.exercises.map(e=>e.id),groups:JSON.parse(JSON.stringify(STATE.current.groups||[])),conds:(STATE.current.conditioning||[]).map(c=>c.custom?{c:{id:c.id,base:c.base,custom:true,name:c.name,proto:c.proto,rounds:(c.sets||[]).length||c.rounds||undefined,estMin:c.estMin||null,muscles:c.muscles,weighted:c.weighted,loadCap:c.loadCap,fields:c.fields}}:c.id)}; if(STATE.current.cardio) Object.assign(t,{cardio:true,hardDay:!!STATE.current.hardDay},STATE.current.metcon?{metcon:true}:{}); if(!STATE.templates) STATE.templates=[]; STATE.templates.unshift(t); pTpl(); toast("Saved to My Workouts"); return; }
+  if(a==="loadtpl"){ const t=(STATE.templates||[]).find(x=>x.id===act.dataset.id); if(!t) return; loadTemplate(t); STATE.tab="today"; render(); toast("Loaded "+t.name); return; }
   if(a==="deltpl"){ if(!confirm("Delete this saved workout?")) return; STATE.templates=(STATE.templates||[]).filter(x=>x.id!==act.dataset.id); pTpl(); renderToday(); return; }
   if(a==="condset"){ const row=act.closest(".setrow"); const c=STATE.current.conditioning[+row.dataset.ci]; const s=c.sets[+row.dataset.cset]; s.done=!s.done; act.classList.toggle("done",s.done); 
     if(RT._sinceSet&&RT._sinceSet.cond){ const pc=STATE.current.conditioning[RT._sinceSet.ci]; const ps=pc&&pc.sets[RT._sinceSet.setIdx]; if(ps) hrStampRecovery(ps); RT._sinceSet=null; }
