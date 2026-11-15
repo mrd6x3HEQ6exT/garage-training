@@ -2,12 +2,27 @@ MISTAKE LOG — self-check file, not for human reading. Newest first.
 Standing rule: before any build/code change, grep this file (tags below) as a
 visible tool call. Grep again before shipping. No visible tool call = not done.
 
-TAGS (newest first): numbers-for-one-data-shape > merge-assumed-small-and-honest > shipped-before-qa > claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
+TAGS (newest first): computed-weight-not-checked-loadable > numbers-for-one-data-shape > merge-assumed-small-and-honest > shipped-before-qa > claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
 core-day-heuristic > threshold-drift-after-input-change > two-formulas-diverge >
 n1-extrapolation > used-approx-not-authoritative-field > global-const-half-wired >
 built-not-tested-on-real-data > cap-extrapolated-no-data > wrong-role-in-formula >
 silent-reject-no-retry > rank-not-guarantee > guarantee-undone-downstream >
 soft-weight-not-a-ceiling > hard-cap-fallback-fires-always > misdiagnosed-twice
+
+---
+TAG: computed-weight-not-checked-loadable
+IF: computing a weight the user will load (a step up, a deload, a cut)
+WHAT: v50 draft rounded bar targets to the smallest plate pair and assumed the total could be
+     loaded (with other plate counts 4,060 targets couldn't; half-pound bases went past the
+     step cap); vest and single-dumbbell lifts got "+1 lb" or a dumbbell the user doesn't own;
+     the deload cut a 10 lb dumbbell to 5 and left weighted holds untouched; a deload still
+     printed a drop set. Same draft: any imported reply cleared the check-in reply card.
+WHY: tested the default inventory and plain barbell/dumbbell lifts only; tied state to "an
+     import happened" instead of "the check-in's reply arrived"
+RESULT: caught by the independent QA before shipping; all fixed with regression tests
+FIX: every computed load is checked against the real loader (platesPerSide / owned loads) and
+     swept over plate counts and half-pound bases; list every load kind (bar, db, kb, vest,
+     single implement, plate, cable, timed, carry) and test one of each.
 
 ---
 TAG: numbers-for-one-data-shape

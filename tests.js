@@ -1099,10 +1099,10 @@ await (async()=>{
     STATE.settings.coach.block.deload=null; const normal=buildLoggable(ob("bb_bench")); STATE.settings.coach.block.deload=4;
     const dl=buildLoggable(ob("bb_bench")); const nN=normal.sets.filter(s=>!s.drop).length, nD=dl.sets.filter(s=>!s.drop).length;
     T("v50 deload: one set fewer (never under 2)", !normal.deload&&dl.deload===true&&nD===Math.max(2,nN-1)&&dl.planSets===nD&&/^\d+/.test(dl.scheme)&&+dl.scheme.match(/^\d+/)[0]===nD, nN+" -> "+nD+" "+dl.scheme);
-    T("v50 deload: 135 lb -> 120 lb (90% to the nearest 5 lb, loadable)", dl.sets.every(s=>s.w==="120"&&s.cutFrom==="135"), dl.sets.map(s=>s.w).join(","));
+    T("v50 deload: 135 lb -> 121 lb (the loadable total nearest 90%)", dl.sets.every(s=>s.w==="121"&&s.cutFrom==="135"), dl.sets.map(s=>s.w).join(","));
     T("v50 deload: no drop sets, no 'go heavier' hint", !dl.sets.some(s=>s.drop)&&overloadHint(dl)===null);
     STATE.current={id:"dlc",date:d0,focus:"push",focusName:"Push",duration:45,mode:"circuit",exercises:[dl],conditioning:[],groups:[{type:"straight",items:["bb_bench"]}],note:""}; STATE.tab="today"; renderToday();
-    T("v50 deload: the card says why", global.viewHTML.includes("Deload week — lighter today (120 instead of 135 lb) and one set fewer. Next week: 135 lb."));
+    T("v50 deload: the card says why", global.viewHTML.includes("Deload week — lighter today (121 instead of 135 lb) and one set fewer. Next week: 135 lb."));
     STATE.current=null; renderToday();
     T("v50 deload: Today's block line says sessions are lighter", global.viewHTML.includes("sessions are planned lighter this week"));
     const gw=generate("push",45,"circuit");
@@ -1135,6 +1135,56 @@ await (async()=>{
     coachSt().reviewSnooze=0; coachSt().lastCheckin=0; coachSt().checkinDay=0; renderToday(); h=global.viewHTML;
     T("v50: when the check-in is due it covers the due notes", !h.includes("due for review")&&h.includes('data-action="coachcheckin"'));
     const rb=coachBrief("review"); T("v50: the review brief asks about the DUE notes", rb.includes(COACH_ASKS.review)&&rb.includes("— DUE"));
+    // ---- v50 independent-QA regressions (each fails on the reviewed draft 8f4e48a) ----
+    STATE.settings.coach={}; navigator.share=async()=>{};
+    await coachExport("checkin"); await coachExport("short");
+    coachApply(coachPlan({v:1,actions:[{do:"workout",focus:"pull",groups:[["bb_row"]],save:true}]}));
+    T("QA50: a workout reply doesn't clear the check-in's reply card", replyPending(Date.now())===true);
+    await coachExport("checkin"); coachApply(coachPlan({v:1,actions:[{do:"note",kind:"goal",text:"Check-in reply note."}]}));
+    T("QA50: the check-in's own reply still clears it", replyPending(Date.now())===false);
+    delete navigator.share; STATE.current=null;
+    // a due note that still applies gets a new date from the coach and leaves Today
+    { const c=coachSt(); c.replyPending=0; c.lastCheckin=d0; c.notes=[{id:"nr1",t:1,kind:"watch",text:"Shoulder check note",review:"2026-11-10"}]; }
+    let pr=coachPlan({v:1,actions:[{do:"note_review",id:"nr1",review:"2026-11-29"},{do:"note_review",id:"nr1x",review:"2026-11-29"},{do:"note_review",id:"nr1",review:"2026-11-01"}]});
+    T("QA50: note_review accepted; unknown id and a past date skipped", pr.changes.length===1&&pr.skipped.length===2, pr.skipped.join(" | "));
+    coachApply(pr); renderToday();
+    T("QA50: a re-dated note leaves Today until its new date", coachSt().notes[0].review==="2026-11-29"&&dueNotes(d0+DAY).length===0&&dueNotes(at(2026,11,29,9)).length===1&&!global.viewHTML.includes("due for review"));
+    T("QA50: note_review together with note_remove is skipped", coachPlan({v:1,actions:[{do:"note_remove",id:"nr1"},{do:"note_review",id:"nr1",review:"2026-12-01"}]}).skipped.length===1);
+    T("QA50: the review and check-in asks tell the coach to re-date or remove every DUE note", /note_review/.test(COACH_ASKS.review)&&/note_review/.test(COACH_ASKS.checkin)&&coachBrief().includes('{"do":"note_review"'));
+    // the reply card follows a backup from another device
+    { STATE.settings.coach={lastCheckin:d0-DAY,replyPending:d0-DAY}; const bkA=JSON.stringify({settings:{coach:{lastCheckin:d0-DAY,replyPending:d0-DAY}}});
+      STATE.settings.coach={}; importData(bkA); T("QA50: a restored backup keeps a waiting reply card", replyPending(d0)===true);
+      STATE.settings.coach={lastCheckin:d0-DAY,replyPending:d0-DAY}; importData(JSON.stringify({settings:{coach:{lastCheckin:d0-DAY,replyPending:0}}}));
+      T("QA50: a backup that handled the reply clears it here", replyPending(d0)===false); }
+    // deload card only says "one set fewer" when a set was dropped
+    { STATE.settings.coach={block:{name:"Base",weeks:4,start:"2026-10-25",deload:4,t:d0-30*DAY}}; const capId=Object.keys(EX_SET_CAP).find(id=>EX_SET_CAP[id]<=2&&ob(id));
+      if(capId){ const x=buildLoggable(ob(capId)); STATE.current={id:"dlq",date:d0,focus:"core",focusName:"Core",duration:45,mode:"circuit",exercises:[x],conditioning:[],groups:[{type:"straight",items:[capId]}],note:""}; renderToday();
+        T("QA50: a 2-set exercise in the deload week isn't called 'one set fewer'", x.deload===true&&x.deloadFewer===false&&!global.viewHTML.includes("one set fewer")&&global.viewHTML.includes("already at the fewest sets"), capId+" "+x.sets.length); }
+      else T("QA50: an exercise capped at 2 sets exists to check", false);
+      STATE.current=null; STATE.settings.coach={}; }
+    T("QA50: long words in a Today card wrap instead of running off the screen", /\.backup-nudge small\{[^}]*overflow-wrap:anywhere/.test(__html));
+    // weights: every bar target loadable with the plates ON HAND and never past the old step, at any plate counts
+    if(item){ const sweep=inv=>{ item.plateInv=inv; const bad=[]; ["bb_bench","bb_squat","bb_row","bb_rdl","bb_seated_ohp"].forEach(id=>{ const ex=L(id), bar=barWeightFor(ob(id)), inc=incFor(ex);
+          for(let b=bar;b<=320;b+=0.5){ const t=nextLoad(ex,b); if(t==null) continue; const p=platesPerSide(t,bar); if(p.remainder!==0||p.achievable!==t||t<=b||t-b>inc+1e-9){ bad.push(id+" "+b+"->"+t); if(bad.length>3) return; } } }); return bad; };
+      let bad=sweep(Object.assign({},DEFAULT_PLATE_INV)); T("QA50: default plates — every bar target loads, steps up, stays within the old step", !bad.length, bad.join(" | "));
+      bad=sweep(Object.assign({},DEFAULT_PLATE_INV,{1:2,0.5:2})); T("QA50: one pair of each change plate — still all loadable", !bad.length, bad.join(" | "));
+      bad=sweep(Object.assign({},DEFAULT_PLATE_INV,{1:0,0.5:2})); T("QA50: only 0.5s — still all loadable", !bad.length, bad.join(" | "));
+      item.plateInv=Object.assign({},DEFAULT_PLATE_INV);
+      T("QA50: half-pound bases stay inside the step (bench 197.5 -> 202, squat 222.5 -> 232)", nextLoad(L("bb_bench"),197.5)===202&&nextLoad(L("bb_squat"),222.5)===232, nextLoad(L("bb_bench"),197.5)+" "+nextLoad(L("bb_squat"),222.5)); }
+    T("QA50: a vest goes to the next vest weight (inverted row 6 -> 9, pull-up 6 -> 9)", nextLoad(L("inverted_row"),6)===9&&nextLoad(L("pullup"),6)===9, nextLoad(L("inverted_row"),6)+" "+nextLoad(L("pullup"),6));
+    T("QA50: one dumbbell held goes to the next owned dumbbell (decline sit-up 45 -> 55)", nextLoad(L("decline_situp"),45)===55, nextLoad(L("decline_situp"),45));
+    // deload: owned weights at most ~20% lighter, timed/carry lighter too, no drop sets promised
+    { STATE.settings.coach={block:{name:"Base",weeks:4,start:"2026-10-25",deload:4,t:d0-30*DAY}};
+      const one=(id,w,reps)=>{ STATE.workouts=[{id:"q"+id,date:d0-3*DAY,focus:"push",focusName:"Push",exercises:[{id,name:id,scheme:"3 × 8–12",sets:[1,2,3].map(()=>({w:String(w),reps:String(reps||lo),done:true}))}],conditioning:[],groups:[]}]; return buildLoggable(Object.assign({},ob(id))); };
+      let x=one("db_bench",10); T("QA50: a 10 lb dumbbell isn't cut to 5 in the deload (weight kept, set dropped)", x.sets.every(s=>s.w==="10"&&s.cutFrom==null)&&x.deloadFewer!==false, x.sets.map(s=>s.w).join(","));
+      x=one("db_bench",25); T("QA50: 25 lb dumbbells go to 20 in the deload (owned, within 20%)", x.sets.every(s=>s.w==="20"), x.sets.map(s=>s.w).join(","));
+      x=one("kb_oh_march",20,40); T("QA50: a timed kettlebell hold gets lighter in the deload (20 -> 18)", x.sets.every(s=>s.w==="18"), x.sets.map(s=>s.w).join(","));
+      const dropEx=Object.assign({},ob("db_curl"),{_dropPct:0.3,_tech:"Drop set on the final set — strip ~30% and go to failure."}); STATE.workouts=[]; x=buildLoggable(dropEx);
+      T("QA50: no drop set promised in the deload week", x.dropPct==null&&x.tech==null&&!x.sets.some(s=>s.drop), JSON.stringify({d:x.dropPct,t:x.tech}));
+      readiness=()=>({chest:0.1}); x=one("bb_bench",135); STATE.current={id:"dlw",date:d0,focus:"push",focusName:"Push",duration:45,mode:"circuit",exercises:[x],conditioning:[],groups:[{type:"straight",items:["bb_bench"]}],note:""}; renderToday(); readiness=()=>({});
+      T("QA50: worn muscle + deload: cut once, the card also says one set fewer", !!x.fatigueCut&&x.deloadFewer===true&&global.viewHTML.includes("and one set fewer for the deload week"), x.sets.map(s=>s.w).join(","));
+      STATE.current=null; STATE.settings.coach={}; }
+    T("QA50: boot migrates plates AFTER custom bars are added back", /eq\.filter\(e=>e\.custom\)\.forEach\(e=>STATE\.equipment\.push\(e\)\);\s*migratePlateInv\(STATE\.equipment\)/.test(__html));
     Date.now=realNow; readiness=realRd; STATE.workouts=sw; STATE.current=scur; if(item&&savedInv) item.plateInv=savedInv;
   } else T("v50: nextLoad and deloadWeekNow exist", false);
   STATE.settings=saved.s; STATE.workouts=saved.wk; STATE.current=saved.cur; STATE.bw=saved.bw; STATE.tab=saved.tab; UI.debriefFor=saved.df; mergeCustomExercises(); } }

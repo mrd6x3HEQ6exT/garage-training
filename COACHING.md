@@ -63,11 +63,15 @@ to match.
     in whole pounds using the change plates (0.5, 1, 2.5 and 5 lb; user, 2026-11-15), at least
     1 lb and never more than 5 lb (10 lb on barbell lifts for back or legs). Example: bench
     135 → 138, squat 225 → 235, row 135 → 138.
-  - Dumbbells and kettlebells: the next weight you own (on the heaviest one: add reps instead).
+  - Only totals the plates on hand can actually load; without change plates the bar steps
+    fall back to 5 lb.
+  - Dumbbells, kettlebells, the weighted vest and a single dumbbell or plate held: the next
+    weight you own (on the heaviest one: add reps instead).
   - Cables and other loads: +5 lb.
-  - Without change plates the bar steps fall back to 5 lb.
 - Deload week of a training block: every exercise one set fewer (never under 2) and about 10%
-  lighter; the week after returns to the normal weight (plus any increase earned before).
+  lighter, no drop sets. Bars: the loadable total nearest 90%. Dumbbells, kettlebells, the vest:
+  the next lighter one you own if it is within about 20%, otherwise the same weight. The week
+  after returns to the normal weight (plus any increase earned before).
 
 ## 9. Preferences
 - (+) picks: weighted decline sit-up, landmine rotation, barbell calf raise, dragon flag, weighted

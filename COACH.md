@@ -57,8 +57,9 @@ The weekly reminder and the debrief offer can be turned off: Setup → Features 
 | `setting` | Default session length, goal, bike and SkiErg work/rest only. |
 | `plan` | Set a day's morning and/or afternoon focus in the weekly planner. |
 | `custom_exercise` / `remove_custom` | Add (or remove) an exercise the app doesn't have. Custom exercises can be used in Claude's workouts and added by hand; the app never picks them automatically. A removed one disappears from the library, pins, preferences and saved workouts, but your logged sessions keep it. |
+| `note_review` | A note that still applies gets a new review date (or none), so it leaves the Today "due" card until then. |
 | `note` / `note_remove` | Add a coach note (goal, decision or watch, with an optional review date) or remove one. The coach can add notes while there are fewer than 40; you can also remove them in Setup. Merging two devices' backups can hold up to 80 (the oldest go past that, and the import says so). |
-| `block` / `end_block` | Start (or replace) a 2–16 week training block with a goal, targets and a deload week, or end it. Today shows the week. In the deload week the app plans every exercise with one set fewer and about 10% less weight, and returns to your normal weights the week after. |
+| `block` / `end_block` | Start (or replace) a 2–16 week training block with a goal, targets and a deload week, or end it. Today shows the week. In the deload week the app plans every exercise with one set fewer (never under 2) and about 10% less weight (dumbbells, kettlebells and the vest: the next lighter one you own if it's within about 20%), with no drop sets, and returns to your normal weights the week after (COACHING.md §8). |
 
 The app checks every exercise id against its library and your switched-on gear, every value
 against its allowed range, and ignores anything else. Only one workout can be loaded per reply
