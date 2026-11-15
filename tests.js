@@ -867,6 +867,130 @@ await (async()=>{
   STATE.settings.goal="general"; renderToday();
   T("layout: style switch shown when the goal doesn't decide", global.viewHTML.includes('id="modeSeg"'));
   STATE.current=savedCur; STATE.settings.goal=savedGoal; UI.moreOpen=savedOpen; UI.rdOpen=savedRd; }
+// --- v49 Training Coach: memory (notes), blocks, check-ins, debriefs, the app's own numbers ---
+{ T("coach v49: module exists", typeof coachSt==="function"&&typeof coachNumbers==="function"&&typeof blockWeek==="function"&&typeof checkinDue==="function");
+  if(typeof coachSt==="function"){
+  const saved={s:JSON.parse(JSON.stringify(STATE.settings)),wk:STATE.workouts,cur:STATE.current,bw:STATE.bw,tab:STATE.tab,df:UI.debriefFor};
+  const DAY=86400000, now=Date.now(), H12=12*3600000, safe=f=>{ try{ return f(); }catch(e){ return "THREW "+e.message; } };
+  // targets: ONE copy in the app; audit.js reads the two lines with this same pattern
+  const am=k=>{ const mm=__html.match(new RegExp("\\nconst "+k+"=(\\{.*\\});\\r?\\n")); try{ return mm?JSON.parse(mm[1]):null; }catch(e){ return null; } };
+  T("coach targets: audit.js's pattern reads both constants from index.html", JSON.stringify(am("VOLUME_TARGETS"))===JSON.stringify(VOLUME_TARGETS)&&JSON.stringify(am("BALANCE_TARGETS"))===JSON.stringify(BALANCE_TARGETS));
+  T("coach targets: every muscle has a target", MUSCLE_ORDER.every(m=>Array.isArray(VOLUME_TARGETS[m])));
+  // synthetic history: bench rises; row stuck at 135 after a 140 (one lighter recovery day in between)
+  STATE.settings.coach={}; STATE.settings.feat.coach=true; STATE.settings.feat.bw=true; STATE.current=null;
+  const mk=(d,exs,extra)=>Object.assign({id:"tw"+d,date:now-d*DAY,focus:"push",focusName:"Push",exercises:exs,conditioning:[],groups:[]},extra||{});
+  const ex=(id,w,r,o)=>({id,name:(ob(id)||{}).name||id,sets:[1,2,3].map(()=>Object.assign({w:String(w),reps:String(r),done:true},o||{}))});
+  STATE.workouts=[mk(1,[Object.assign(ex("bb_bench",145,8),{rpe:8}),ex("bb_row",135,8)],{prs:[{name:"Bench press",w:"145",reps:"8"}]}),
+    mk(4,[ex("bb_bench",140,8),ex("bb_row",115,8,{cutFrom:135,cutTo:115})]),
+    mk(8,[ex("bb_bench",135,8),ex("bb_row",135,8)]),mk(15,[ex("bb_bench",135,8),ex("bb_row",135,8)]),mk(22,[ex("bb_bench",130,8),ex("bb_row",140,8)])];
+  STATE.bw=[{t:now-DAY,w:200},{t:now-30*DAY,w:205}];
+  const tr=liftTrends(now,8), tb=tr.find(x=>x.id==="bb_bench"), trw=tr.find(x=>x.id==="bb_row");
+  T("coach numbers: a rising lift reads UP", !!tb&&tb.status==="up"&&tb.n===5, JSON.stringify(tb&&{s:tb.status,n:tb.n}));
+  T("coach numbers: a lift stuck for 3 sessions reads STALLED", !!trw&&trw.status==="stalled", JSON.stringify(trw&&{s:trw.status,n:trw.n}));
+  T("coach numbers: a worn-muscle lighter day is left out of the trend", !!trw&&trw.n===4, trw&&trw.n);
+  const nb=coachNumbers(now);
+  T("coach numbers: sessions per week, strength and cardio apart", nb.includes("last 7 days: 2 strength")&&nb.includes(", 0 cardio")&&nb.includes("(newest first): strength 1, 1, 1; cardio 0, 0, 0"), nb.split("\n")[0]);
+  { const pl=STATE.settings.plan, fp=STATE.settings.feat.planner; STATE.settings.plan={1:{am:"bike",pm:"push"},2:{am:"ski",pm:"pull"},3:{am:"bike"}}; STATE.settings.feat.planner=true;
+    STATE.workouts.unshift({id:"twc",date:now-2*DAY,focus:"bike",focusName:"Bike",cardio:true,exercises:[],conditioning:[],groups:[]});
+    const n2=coachNumbers(now); STATE.workouts.shift(); STATE.settings.plan=pl; STATE.settings.feat.planner=fp;
+    T("coach numbers: planned strength vs cardio slots counted apart", n2.includes("2 strength (plan: 2 a week), 1 cardio (plan: 3 a week)"), n2.split("\n")[0]); }
+  T("coach numbers: new bests listed", nb.includes("Bench press 145×8"));
+  const v=weeklyVolume(28), ca=(v.chest||0)/4, ce=ca<VOLUME_TARGETS.chest[0]?"LOW":ca>VOLUME_TARGETS.chest[1]?"HIGH":"ok";
+  T("coach numbers: chest graded against its target", nb.includes(MUSCLE_LABEL.chest+": "+ca.toFixed(1)+" | ")&&new RegExp(MUSCLE_LABEL.chest+": [^\\n]*→ "+ce).test(nb), ce);
+  T("coach numbers: says the 4-week average reads low on a young log", nb.includes("reads low"));
+  T("coach numbers: effort and bodyweight", nb.includes("last 2 weeks 8.0 from 1 rating;")||nb.includes("last 2 weeks 8.0 from 1 rating.")&&nb.includes("Bodyweight: 200 lb")&&nb.includes("(-5.0 lb)"), nb.split("\n").filter(l=>/Effort|Bodyweight/.test(l)).join(" / "));
+  // notes: validation, duplicates, the limit, removal order
+  let p=coachPlan({v:1,actions:[{do:"note",kind:"decision",text:"No overhead pressing for 2 weeks (left shoulder).",review:ymdOf(now+14*DAY)},{do:"note",kind:"vibe",text:"x y z"},{do:"note",kind:"goal",text:"hi"},{do:"note",kind:"watch",text:"ok text",review:"2026-02-31"},{do:"note",kind:"decision",text:"no overhead pressing for 2 weeks  (left shoulder)."}]});
+  T("coach note: valid note accepted; bad kind, too short, bad date and duplicate skipped", p.changes.length===1&&p.skipped.length===4, p.skipped.join(" | "));
+  T("coach note: nothing stored before Apply", coachSt().notes.length===0);
+  coachApply(p); const n1=coachSt().notes[0];
+  T("coach note: stored with an id, kind and review date", !!n1&&/^n[a-z0-9]+$/.test(n1.id)&&n1.kind==="decision"&&n1.review===ymdOf(now+14*DAY));
+  T("coach note: the brief lists it with its id", coachBrief().includes("["+(n1&&n1.id)+"] Decision"));
+  { const c=coachSt(); for(let i=c.notes.length;i<NOTE_MAX;i++) c.notes.push({id:"nfill"+i,t:now,kind:"watch",text:"filler note "+i}); }
+  p=coachPlan({v:1,actions:[{do:"note",kind:"goal",text:"Bench 185 by spring."},{do:"note_remove",id:"nfill5"}]});
+  T("coach note: add + remove at the limit both accepted", p.changes.length===2&&!p.skipped.length, p.skipped.join(" | "));
+  coachApply(p);
+  T("coach note: after Apply the new note is kept and the old one is gone", coachSt().notes.length===NOTE_MAX&&coachSt().notes.some(n=>n.text==="Bench 185 by spring.")&&!coachSt().notes.some(n=>n.id==="nfill5"), coachSt().notes.length);
+  p=coachPlan({v:1,actions:[{do:"note",kind:"goal",text:"One too many notes here."}]});
+  T("coach note: refused when the notes are full", !p.changes.length&&/full/.test(p.skipped[0]||""));
+  T("coach note: removing an unknown note is skipped", coachPlan({v:1,actions:[{do:"note_remove",id:"nope"}]}).skipped.length===1);
+  { const c=coachSt(); c.notes=c.notes.filter(n=>!/^nfill/.test(n.id)); }
+  // blocks
+  const st=ymdOf(now-15*DAY);
+  p=coachPlan({v:1,actions:[{do:"block",name:"Fat-loss base",weeks:6,start:st,goal:"Keep strength while cutting",targets:["Trap-bar 245x8"],deload_week:6},{do:"block",name:"Second",weeks:4,start:st}]});
+  T("coach block: one block per reply", p.changes.length===1&&/only one/.test(p.skipped[0]||""));
+  coachApply(p); const b=coachSt().block;
+  T("coach block: stored", !!b&&b.name==="Fat-loss base"&&b.weeks===6&&b.deload===6&&b.t>0);
+  T("coach block: 15 days in = week 3 of 6", !!b&&blockLine(b,now)==="week 3 of 6", b&&blockLine(b,now));
+  const s0=parseYmd(st)+H12;
+  T("coach block: deload week flagged only in its week", !!b&&blockWeek(b,s0+35*DAY).deload===true&&blockWeek(b,s0+28*DAY).deload===false);
+  T("coach block: before the start / after the end", !!b&&blockWeek(b,s0-2*DAY).before===true&&blockWeek(b,s0+42*DAY).done===true);
+  const bad=[{weeks:1},{weeks:6.5},{start:ymdOf(now+60*DAY)},{start:"2026-13-01"},{deload_week:7},{name:"x"},{targets:Array(7).fill("t")}].map(o=>coachPlan({v:1,actions:[Object.assign({do:"block",name:"Base",weeks:6,start:ymdOf(now)},o)]}));
+  T("coach block: invalid blocks skipped with a reason", bad.every(q=>!q.changes.length&&q.skipped.length===1), bad.map(q=>q.skipped[0]).join(" | "));
+  coachApply(coachPlan({v:1,actions:[{do:"end_block"}]}));
+  T("coach block: end_block ends it", !coachSt().block&&coachSt().blockEnded>0);
+  T("coach block: end_block with none running is skipped", coachPlan({v:1,actions:[{do:"end_block"}]}).skipped.length===1);
+  // check-in timing
+  const dow=new Date(now).getDay(); const cs=coachSt();
+  cs.checkinDay=dow; cs.lastCheckin=0; T("check-in: due on the check-in day", checkinDue(now)===true);
+  cs.lastCheckin=now-60000; T("check-in: not due after checking in today", checkinDue(now)===false);
+  cs.checkinDay=(dow+1)%7; cs.lastCheckin=dayStart(now)-3*DAY+3600000; T("check-in: this week's (6 days ago) already done -> not due", checkinDue(now)===false);
+  cs.lastCheckin=dayStart(now)-7*DAY+3600000; T("check-in: a missed day stays due until done", checkinDue(now)===true);
+  STATE.settings.feat.coach=false; T("check-in: off when the feature is off", checkinDue(now)===false); STATE.settings.feat.coach=true;
+  cs.checkinDay=dow; cs.lastCheckin=0;
+  navigator.share=async()=>{ const e=new Error("cancel"); e.name="AbortError"; throw e; };
+  await coachExport("checkin"); T("check-in: cancelling the share sheet leaves it due", checkinDue(Date.now())===true);
+  let shared=""; navigator.share=async o=>{ shared=o.text; };
+  await coachExport("checkin"); T("check-in: sharing the brief marks it done", checkinDue(Date.now())===false&&shared.includes("WEEKLY CHECK-IN")&&shared.includes("== WHAT I WANT NOW ==\nWeekly check-in"));
+  delete navigator.share;
+  // Today cards
+  coachSt().lastCheckin=0; STATE.tab="today"; renderToday(); let h=global.viewHTML;
+  T("today: check-in card shows when due", h.includes('data-action="coachcheckin"')&&h.includes('data-action="coachskip"'));
+  coachApply(coachPlan({v:1,actions:[{do:"block",name:"Base <b>",weeks:6,start:ymdOf(now)}]})); renderToday(); h=global.viewHTML;
+  T("today: the running block shows its week, escaped", h.includes("Base &lt;b&gt;")&&!h.includes("Base <b>")&&h.includes("week 1 of 6"));
+  STATE.current=generate("push",45,"circuit"); renderToday(); h=global.viewHTML;
+  T("today: no coach cards mid-workout", !h.includes('data-action="coachcheckin"'));
+  UI.moreOpen.add("woactions"); renderToday(); T("workout menu: Ask your coach opens the ask menu", global.viewHTML.includes('data-action="coachaskmenu"')); UI.moreOpen.delete("woactions");
+  const bs=coachBrief("short"); T("ask: short-on-time brief carries the request and today's workout", bs.includes(COACH_ASKS.short)&&bs.includes("== TODAY'S WORKOUT"));
+  T("ask: a plain question has no fixed request", !coachBrief("question").includes("== WHAT I WANT NOW =="));
+  STATE.current=null;
+  // debrief
+  const bd=coachBrief("debrief",{w:STATE.workouts[2]});
+  T("debrief: the chosen session gets its own section and isn't repeated", bd.includes("== THE SESSION TO DEBRIEF ==")&&bd.includes("== MY LAST 4 SESSIONS")&&bd.includes(COACH_ASKS.debrief));
+  UI.debriefFor=STATE.workouts[0].id; STATE.tab="log"; renderLog(); h=global.viewHTML;
+  T("log: debrief offer after finishing", h.includes('data-action="coachdebrief" data-i="0"')&&h.includes("Debrief with your coach?"));
+  T("finish: marks the session for the debrief offer", /UI\.debriefFor=STATE\.current\.id; STATE\.current=null/.test(__html));
+  UI.debriefFor=null; renderLog(); T("log: offer gone once dismissed; each session keeps its button", !global.viewHTML.includes("Debrief with your coach?")&&global.viewHTML.includes("Debrief with coach</button>"));
+  // Setup
+  coachApply(coachPlan({v:1,actions:[{do:"note",kind:"watch",text:"<img src=x onerror=alert(1)> knee"}]}));
+  STATE.tab="set"; renderSettings(); h=global.viewHTML;
+  T("setup: notes listed and escaped", h.includes("&lt;img src=x")&&!h.includes("<img src=x"));
+  T("setup: check-in day picker and End block shown", h.includes("data-coachday")&&h.includes('data-action="coachblockend"'));
+  // backup / restore
+  const bk=backupJSON(); const before=coachSt().notes.map(n=>n.id).sort().join(","); const victim=coachSt().notes[0].id;
+  { const c=coachSt(); c.notes=c.notes.filter(n=>n.id!==victim); c.gone.push(victim); }
+  importData(bk);
+  T("restore: a note removed after the backup stays removed", !coachSt().notes.some(n=>n.id===victim)&&coachSt().notes.length===before.split(",").length-1);
+  STATE.settings.coach={}; importData(bk);
+  T("restore: notes and block come back from a backup", coachSt().notes.map(n=>n.id).sort().join(",")===before&&!!coachSt().block&&coachSt().block.name==="Base <b>");
+  { const c=coachSt(); c.block=null; c.blockEnded=Date.now()+1000; } importData(bk);
+  T("restore: a block ended after the backup stays ended", !coachSt().block);
+  // hostile or broken stored data never crashes
+  importData(JSON.stringify({settings:{coach:{notes:[{id:"n1",kind:"goal",text:{}},{id:"<x>",kind:"goal",text:"fine text"},"str",null],block:{name:"B",weeks:"6",start:"x"},checkinDay:99,lastCheckin:"y",gone:"z"}}}));
+  STATE.settings.coach={notes:"x",block:{weeks:1e9},checkinDay:-4,gone:{}};
+  const r=safe(()=>{ STATE.tab="set"; renderSettings(); STATE.tab="today"; renderToday(); return coachBrief("checkin").length; });
+  T("hostile coach data: no crash, cleaned", typeof r==="number"&&Array.isArray(coachSt().notes)&&coachSt().block===null&&coachSt().checkinDay===0, String(r).slice(0,80));
+  // rollback covers notes
+  const nN=coachSt().notes.length; const pr=coachPlan({v:1,actions:[{do:"note",kind:"goal",text:"Rollback test note."}]}); pr.changes.push({kind:"x",desc:"boom",apply:()=>{ throw new Error("boom"); }});
+  T("coach apply: a failure rolls back notes too", !coachApply(pr).ok&&coachSt().notes.length===nN);
+  // the brief itself
+  const bf=coachBrief("checkin");
+  T("brief: rules, notes, block and numbers sections", bf.includes("Coaching rules:")&&bf.includes("== COACH NOTES")&&bf.includes("== TRAINING BLOCK ==")&&bf.includes("== COACH'S NUMBERS"));
+  T("brief: new reply actions documented", ['{"do":"note","kind"','{"do":"note_remove"','{"do":"block","name"','{"do":"end_block"}'].every(x=>bf.includes(x)));
+  const exm=bf.match(/\{"do":"block".*?\](?:,"deload_week":\d+)?\}/);
+  T("brief: its example block passes the app's own check", !!exm&&coachBlockErrors(JSON.parse(exm[0]),Date.now()).length===0, exm&&exm[0]);
+  T("brief: size stays reasonable for pasting", bf.length<80000, bf.length);
+  STATE.settings=saved.s; STATE.workouts=saved.wk; STATE.current=saved.cur; STATE.bw=saved.bw; STATE.tab=saved.tab; UI.debriefFor=saved.df; mergeCustomExercises(); } }
 STATE.settings.goal="general";
 ["today","log","prog","gear","set"].forEach(t=>{STATE.tab=t;try{render();}catch(e){T("tab "+t,false,e.message);}});
 console.log("\n"+pass+" passed · "+fail+" failed"+(fail?"  ← DO NOT SHIP":"  — clear to ship"));

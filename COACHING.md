@@ -2,8 +2,9 @@
 
 The user approved this on 2026-10-19. `audit.js` checks every build against it. Rules marked
 **RULE** fail the audit; weekly targets are **WARN** only (user's choice). Change this file only
-with the user's agreement, and update `audit.js` (`TARGETS`, `RATIOS`) and the app's
-`MUST_HAVES` to match.
+with the user's agreement, and update the app's `VOLUME_TARGETS` / `BALANCE_TARGETS` (in
+`index.html`; `audit.js` and the Claude coach brief both read them from there) and `MUST_HAVES`
+to match.
 
 ## 1. The week (user's settings at approval)
 - Goal: Reduce bodyweight (circuits, higher reps, short rest).

@@ -1,0 +1,58 @@
+RACK & ROLL COACHING AUDIT — build v49
+data: your backup (app build v46, 53 logged sessions) | 3 runs × 52 weeks | seed 1 | skip 0.1 | swap 0.1
+assumes: you train the planner's slots and accept the app's suggested focus; skipped/swapped sessions as above
+self-test: all 18 checks fire on their known-bad fixture and stay quiet on the known-good one
+
+WEEKLY PLAN AS THE APP RESOLVES IT
+  Fri am ski        → ski 100%
+  Fri pm lower      → lower 100%
+  Mon am bike       → bike 100%
+  Mon pm push       → push 100%
+  Sat am sledS      → sledS 100%
+  Thu am bike       → bike 100%
+  Thu pm lower      → lower 100%
+  Tue am ski        → ski 100%
+  Tue pm pull       → pull 100%
+  Wed am bike       → bike 100%
+
+SESSION CHECKS  (% of sessions; RULE = confirmed, fails the run; COACH = draft and INFO = designed behaviour to watch, both report-only)
+
+  LOWER  sessions=281  duration 45 min  avg size 7.0  raw estimate 42 min  distinct exercises/run 46
+      0%  no check fired
+    after 23 simulated swaps: musthave 13% (e.g. seated_calf→superman: calves); repeat 30% (e.g. ghr→nordic: nordic); lower_quads 9% (e.g. trap_squat→superman: quads×1)
+
+  PULL  sessions=145  duration 45 min  avg size 6.9  raw estimate 43 min  distinct exercises/run 49
+      2%  INFO  repeat allowed because nothing fresh fit the caps (designed fallback — watch the rate)
+           e.g. cable_upright   [bb_row,cable_upright,pullup,rear_fly,kb_oh_march,conc_curl,sa_pulldown]
+    after 9 simulated swaps: repeat 11% (e.g. pendlay→bb_row: bb_row)
+
+  PUSH  sessions=140  duration 45 min  avg size 6.9  raw estimate 43 min  distinct exercises/run 51
+      0%  no check fired
+    after 19 simulated swaps: repeat 11% (e.g. db_fly_floor→incline_db_fly: incline_db_fly); musthave 5% (e.g. db_fly_floor→pushdown: 2nd chest exercise)
+
+WEEKLY VOLUME vs COACHING.md  (hard sets/week: primary = 1, secondary = 0.5; outside target = WARN, never fails the run)
+  glutes     17.9   WARN high (target 8–16)      (busiest weeks ~22, weeks with none: 3%)
+  back       16.9   ok (10–18)                   (busiest weeks ~22, weeks with none: 0%)
+  shoulders  14.0   ok (8–16)                    (busiest weeks ~18, weeks with none: 0%)
+  core       13.6   ok (10–16)                   (busiest weeks ~17, weeks with none: 0%)
+  quads      13.1   ok (10–16)                   (busiest weeks ~16, weeks with none: 3%)
+  hams       11.4   ok (8–14)                    (busiest weeks ~14, weeks with none: 3%)
+  triceps     7.4   ok (6–12)                    (busiest weeks ~10, weeks with none: 10%)
+  biceps      6.7   ok (6–12)                    (busiest weeks ~8, weeks with none: 7%)
+  chest       6.0   WARN low (target 8–14)       (busiest weeks ~8, weeks with none: 10%)
+  calves      5.4   WARN low (target 6–10)       (busiest weeks ~6, weeks with none: 3%)
+  erectors    4.6   ok (3–8)                     (busiest weeks ~7, weeks with none: 3%)
+  push:pull  1.16   ok (0.8–1.2)
+  quads:hams 1.15   ok (0.8–1.2)
+  volume/balance warnings: 3
+
+OTHER
+  never generated (available, not banned): cgbp
+  load progression (exercises done 4+ times, first vs last quarter): up 68%, flat 24%, down 8%
+  first-time loaded exercises with no planned weight (you type it once): 4 per run
+  skipped sessions (simulated): 51 per run
+
+CHANGE vs v48 (percentage points)
+  no check rate changed
+
+RESULT: PASS — no RULE check fired on your plan

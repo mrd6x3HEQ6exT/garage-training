@@ -2,6 +2,14 @@ QUEUE — approved work not yet built. Newest first. Check alongside mistake.md 
 any build session. Remove an item once it ships (note the build number).
 
 ---
+NOTED: 2026-11-15 — Training Coach (option A, share/paste, no API key) SHIPPED v49: check-in
+and debrief briefs, coach notes, training blocks, the app's numbers, coaching rules in the brief.
+Later, NOT approved yet (raise with the user, needs its own "yes" and an audit run):
+16. Let a training block drive the planner: deload week builds lighter sessions by itself
+   (fewer sets / lighter loads), block rep ranges. v49 only shows the week and the deload;
+   the coach tells the user what to change.
+
+---
 QUEUED: 2026-11-14 — app review. Items 1, 2, 3, 4, 9, 10, 11, 12 SHIPPED v47; items 6, 7, 8 and
 the Claude Coach (13) SHIPPED v48, with fixes for 18 findings from independent QA (see the
 v48 commit). Still open:

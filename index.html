@@ -422,7 +422,7 @@ a.btn{text-decoration:none}
 const MEM={};
 const hasStore=typeof window!=="undefined"&&window.storage&&typeof window.storage.get==="function";
 const LS=(()=>{ try{ const k="__rr_probe"; window.localStorage.setItem(k,"1"); window.localStorage.removeItem(k); return window.localStorage; }catch(e){ return null; } })();
-const BUILD="v48";
+const BUILD="v49";
 function lsGet(k){ if(!LS) return null; try{ const v=LS.getItem(k); return v!=null?JSON.parse(v):null; }catch(e){ return null; } }
 function lsSet(k,v){ if(!LS) return; try{ LS.setItem(k,JSON.stringify(v)); }catch(e){} }
 async function loadKey(k){
@@ -1043,7 +1043,7 @@ async function boot(){
   STATE.settings.pinned=(STATE.settings.pinned||[]).filter(x=>x!=="ghr_situp");
   if(STATE.settings.recWeights) delete STATE.settings.recWeights.ghr_situp;
   if(STATE.current&&STATE.current.exercises&&STATE.current.exercises.some(e=>e.id==="ghr_situp")){ STATE.current.exercises=STATE.current.exercises.filter(e=>e.id!=="ghr_situp"); STATE.current.groups=(STATE.current.groups||[]).map(g=>({...g,items:g.items.filter(i=>i!=="ghr_situp")})).filter(g=>g.items.length); }
-  const FDEF={heat:1,confetti:1,recap:1,notes:1,bw:1,standards:1,ghost:1,metro:1,deload:1,bigrest:1,budget:1,injury:1,bodymap:0,planner:1,reorder:1,voice:0,wrapped:1};
+  const FDEF={heat:1,confetti:1,recap:1,notes:1,bw:1,standards:1,ghost:1,metro:1,deload:1,bigrest:1,budget:1,injury:1,bodymap:0,planner:1,reorder:1,voice:0,wrapped:1,coach:1};
   if(!STATE.settings.feat) STATE.settings.feat={};
   Object.keys(FDEF).forEach(k=>{ if(STATE.settings.feat[k]==null) STATE.settings.feat[k]=!!FDEF[k]; });
   if(!Array.isArray(STATE.settings.injuries)) STATE.settings.injuries=[];
@@ -2423,6 +2423,7 @@ document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==
 document.getElementById("modal").addEventListener("click",e=>{ const m=e.currentTarget; if(e.target===m){ m.classList.remove("show"); return; } const ac=e.target.closest("[data-action]"); if(!ac) return; const a=ac.dataset.action;
   if(a==="coachpreview"){ const ta=document.getElementById("coachPaste"); renderCoachPreview(ta?ta.value:""); return; }
   if(a==="coachclose"){ COACH_PENDING=null; m.classList.remove("show"); return; }
+  if(a==="coachask"){ const k=ac.dataset.k; m.classList.remove("show"); coachExport(hasOwnKey(COACH_ASKS,k)?k:"question"); return; }
   if(a==="coachapply"){ const plan=COACH_PENDING; if(!plan||!plan.changes.length) return;
     const loaded=plan.changes.some(c=>c.kind==="workout"&&c.load);
     // v48 (QA): answering "no" keeps the preview and its Apply button working (v47 had
@@ -2637,6 +2638,11 @@ function renderToday(){
     html+=`<div class="panel backup-nudge" style="border-color:var(--line2)"><div><b style="color:var(--ink)">Last 7 days</b><small>${wk.length} session${wk.length===1?"":"s"}${vol?` · ${vol.toLocaleString()} lb moved`:""}${cmin?` · ${cmin} min cardio`:""}${prc?` · 🏆 ${prc} PR${prc>1?"s":""}`:""}${top?` · most: ${esc(top)}`:""}</small></div><button class="btn ghost sm" data-action="recapdone">✕</button></div>`; } } }
   if(feat("deload")){ const lh=lastHardSession(); if(lh) html+=`<div class="panel backup-nudge" style="border-color:#5a4a36"><div><b style="color:var(--mid)">Yesterday was hard</b><small>${esc(lh.focusName||"That session")} was a hard one. Keep today easy \u2014 ${zTxt(2)} \u2014 unless you feel genuinely fresh.</small></div></div>`; }
   if(feat("deload")){ const dl=deloadCheck(); if(dl) html+=`<div class="panel backup-nudge" style="border-color:#5a4a36"><div><b style="color:var(--mid)">Deload hint</b><small>${esc(dl)}</small></div></div>`; }
+  // v49 Training Coach: the weekly check-in reminder and the running block (not mid-workout)
+  if(!STATE.current){ const now=Date.now();
+    if(checkinDue(now)) html+=`<div class="panel backup-nudge" style="border-color:var(--line2);flex-wrap:wrap"><div style="flex:1 1 180px"><b style="color:var(--ink)">Weekly check-in</b><small>Send your week to your coach in the Claude app, then paste the reply into Import from Claude.</small></div><div class="row" style="gap:6px"><button class="btn primary sm" data-action="coachcheckin">Check in</button><button class="btn ghost sm" data-action="coachskip">Not this week</button></div></div>`;
+    const bl=coachSt().block; const bw=bl?blockWeek(bl,now):null;
+    if(bw&&!(bw.done&&bw.daysOver>13)) html+=`<div class="panel backup-nudge" style="border-color:var(--line2);padding-top:10px;padding-bottom:10px"><div style="font-size:13px;color:var(--muted);line-height:1.35"><b style="color:var(--ink);font-size:13px">${esc(bl.name)}</b> · ${esc(blockLine(bl,now))}${bw.deload?" — lighter sessions this week: ask your coach what to change":""}</div></div>`; }
   // Was data-action="export", which on a phone only downloads into the phone's own
   // Downloads folder — the copy never leaves the device. Where the share sheet can take a
   // file (Android Chrome), send it there (pick Google Drive); otherwise download as before.
@@ -2723,7 +2729,7 @@ function renderWorkout(w,editable){
     if(UI.addExOpen) html+=renderAddExercise(w);
     if(UI.cardioB&&UI.cardioB.open) html+=renderCardioBuilder();
     html+=`<textarea class="in" data-field="note" placeholder="Session notes (sleep, energy, tweaks)…" style="width:100%;min-height:54px;margin-top:6px;padding:9px;font-size:13px">${esc(w.note||"")}</textarea>
-      <div class="row wo-actions" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn primary" id="finishBtn" style="flex:1 1 100%" data-action="finish">Finish &amp; log</button>${feat("budget")?`<button class="btn" data-action="budget" title="Fit the rest to your time">⏱</button>`:""}<button class="btn" style="flex:1 1 auto" data-action="savetpl" title="Save as reusable workout">★ Save</button><button class="btn" style="flex:1 1 auto" data-action="print">Print</button><button class="btn" style="flex:1 1 auto" data-action="exporttxt">📄 Export .txt</button><button class="btn ghost sm ${UI.moreOpen.has("woactions")?"on":""}" data-action="more" data-id="woactions" title="More actions">•••</button></div>${UI.moreOpen.has("woactions")?`<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button class="btn sm" data-action="coachexport">Ask Claude about this workout</button><button class="btn sm" data-action="coachimport">Import from Claude</button><button class="btn ghost sm" style="color:var(--cold)" data-action="discard">Clear workout…</button></div>`:""}`;
+      <div class="row wo-actions" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn primary" id="finishBtn" style="flex:1 1 100%" data-action="finish">Finish &amp; log</button>${feat("budget")?`<button class="btn" data-action="budget" title="Fit the rest to your time">⏱</button>`:""}<button class="btn" style="flex:1 1 auto" data-action="savetpl" title="Save as reusable workout">★ Save</button><button class="btn" style="flex:1 1 auto" data-action="print">Print</button><button class="btn" style="flex:1 1 auto" data-action="exporttxt">📄 Export .txt</button><button class="btn ghost sm ${UI.moreOpen.has("woactions")?"on":""}" data-action="more" data-id="woactions" title="More actions">•••</button></div>${UI.moreOpen.has("woactions")?`<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button class="btn sm" data-action="coachaskmenu">Ask your coach about this workout</button><button class="btn sm" data-action="coachimport">Import from Claude</button><button class="btn ghost sm" style="color:var(--cold)" data-action="discard">Clear workout…</button></div>`:""}`;
   }
   return html+`</div>`;
 }
@@ -2906,6 +2912,8 @@ function renderLog(){
   const real=STATE.workouts.filter(w=>!w.ref);
   let html=`<div class="panel"><div class="spread"><span class="eyebrow">Training log</span><span class="hint">${real.length} session${real.length===1?"":"s"}</span></div></div>`;
   if(!real.length){ html+=`<div class="panel empty"><div class="big">Nothing logged yet</div><div class="hint">Finish a workout on the Train tab and it lands here — your numbers feed the next recommendation and pre-load next time.</div></div>`; view.innerHTML=html; return; }
+  // v49: right after Finish, offer the coach debrief for that session (dismissable)
+  if(feat("coach")&&UI.debriefFor&&real[0]&&real[0].id===UI.debriefFor) html+=`<div class="panel backup-nudge" style="border-color:var(--line2);flex-wrap:wrap"><div style="flex:1 1 180px"><b style="color:var(--ink)">Debrief with your coach?</b><small>Sends this session to the Claude app for a short review and targets for next time.</small></div><div class="row" style="gap:6px"><button class="btn primary sm" data-action="coachdebrief" data-i="0">Debrief</button><button class="btn ghost sm" data-action="coachdebriefx">✕</button></div></div>`;
   html+=`<div class="panel">`;
   real.forEach((w,i)=>{
     const vol=w.exercises.reduce((a,e)=>a+(e.sets||[]).filter(s=>s.done).reduce((x,s)=>x+(parseFloat(s.w)||0)*(parseFloat(s.reps)||0),0),0);
@@ -2914,7 +2922,7 @@ function renderLog(){
         <div class="ti">${esc(w.focusName)}${w.prs&&w.prs.length?` <span class="pr-badge">🏆 ${w.prs.length} PR${w.prs.length>1?"s":""}</span>`:""}</div>
         <div class="meta">${w.duration} min${w.actualSec?" · "+fmt(w.actualSec)+" actual":""} · ${w.cardio?(w.hardDay?"Intervals":"Steady"):(w.mode==="circuit"?"Circuit":"Strength")}${vol?" · "+Math.round(vol).toLocaleString()+" lb volume":""}${w.hrAvg?" · ♥ "+w.hrAvg+"/"+w.hrMax+" bpm":""}</div></div>
         <div class="row" style="gap:6px"><button class="btn ghost sm" data-action="expand" data-i="${i}">View</button><button class="btn sm" data-action="printlog" data-i="${i}">Print</button><button class="btn sm" data-action="exportlogtxt" data-i="${i}">📄 .txt</button></div></div>
-      <div class="exp" id="exp${i}">${w.hrAvg?`<div class="er"><span>♥ Heart rate</span><span class="mono" style="color:#E06A5C">${w.hrAvg} avg · ${w.hrMax} max bpm</span></div>`:""}${w.exercises.map(e=>{ const done=(e.sets||[]).filter(s=>s.done); const sum=done.length?done.map(s=>`${s.w||"—"}×${s.reps||"—"}`).join("  "):"not completed"; const bd=e.band&&e.bandKind?bandById(e.bandKind,e.band):null; return `<div class="er"><span>${esc(e.name)}${e.rpe?` <span class="hint">RPE ${e.rpe}</span>`:""}${bd?` <span class="hint" style="color:${bd.css==="#20242b"?"var(--muted)":bd.css}">● ${bd.name} band</span>`:""}</span><span class="mono">${esc(sum)}</span></div>`; }).join("")}${(w.conditioning||[]).filter(c=>(c.sets&&c.sets.some(s=>s.done))||c.done).map(c=>{ const ds=(c.sets||[]).filter(s=>s.done); const sum=ds.length?ds.map(s=>{ const parts=[]; if(s.w) parts.push(s.w+"lb"); if(s.vals&&c.fields) c.fields.forEach(f=>{ if(s.vals[f.k]) parts.push(s.vals[f.k]); }); else if(s.result) parts.push(s.result); return parts.join(" ")||"done"; }).join("  "):"done"; return `<div class="er"><span>${esc(c.name)}</span><span class="mono">${esc(sum)}</span></div>`; }).join("")}${w.note?`<div style="margin-top:7px;font-style:italic">“${esc(w.note)}”</div>`:""}</div></div>`;
+      <div class="exp" id="exp${i}">${w.hrAvg?`<div class="er"><span>♥ Heart rate</span><span class="mono" style="color:#E06A5C">${w.hrAvg} avg · ${w.hrMax} max bpm</span></div>`:""}${w.exercises.map(e=>{ const done=(e.sets||[]).filter(s=>s.done); const sum=done.length?done.map(s=>`${s.w||"—"}×${s.reps||"—"}`).join("  "):"not completed"; const bd=e.band&&e.bandKind?bandById(e.bandKind,e.band):null; return `<div class="er"><span>${esc(e.name)}${e.rpe?` <span class="hint">RPE ${e.rpe}</span>`:""}${bd?` <span class="hint" style="color:${bd.css==="#20242b"?"var(--muted)":bd.css}">● ${bd.name} band</span>`:""}</span><span class="mono">${esc(sum)}</span></div>`; }).join("")}${(w.conditioning||[]).filter(c=>(c.sets&&c.sets.some(s=>s.done))||c.done).map(c=>{ const ds=(c.sets||[]).filter(s=>s.done); const sum=ds.length?ds.map(s=>{ const parts=[]; if(s.w) parts.push(s.w+"lb"); if(s.vals&&c.fields) c.fields.forEach(f=>{ if(s.vals[f.k]) parts.push(s.vals[f.k]); }); else if(s.result) parts.push(s.result); return parts.join(" ")||"done"; }).join("  "):"done"; return `<div class="er"><span>${esc(c.name)}</span><span class="mono">${esc(sum)}</span></div>`; }).join("")}${w.note?`<div style="margin-top:7px;font-style:italic">“${esc(w.note)}”</div>`:""}<div class="row" style="margin-top:8px"><button class="btn ghost sm" data-action="coachdebrief" data-i="${i}">Debrief with coach</button></div></div></div>`;
   });
   view.innerHTML=html+`</div>`;
 }
@@ -3121,7 +3129,7 @@ function renderSettings(){
     const bintro=`<div class="hint" style="margin:2px 0 6px">Hidden from all future workouts.</div>`;
     if(blocked.length>5) html+=accSection("blocked","Never recommend",blocked.length,bbody,bintro);
     else html+=`<div class="panel"><div class="eyebrow">Never recommend</div>${bintro}${bbody}</div>`; }
-  { const F=[["heat","Training heatmap","26-week activity grid + streaks on Progress"],["confetti","PR confetti","Celebrate new records when you finish"],["recap","Weekly recap","Last-7-days summary card on the Train tab"],["notes","Setup notes","📌 per-exercise notes (pin heights, seat position) via •••"],["bw","Bodyweight log","Quick weigh-ins + 7-day average on Progress"],["standards","Strength standards","Est. 1RM vs bodyweight levels on Progress"],["ghost","Ghost pace","Live sets/time vs your last same-focus session"],["metro","Tempo metronome","Audible tick on tempo-cued lifts via •••"],["deload","Deload hints","Flags 3 rising weeks + high RPE"],["bigrest","Full-screen rest timer","Giant countdown; tap to shrink; returns for the last 10s"],["budget","Time budget","⏱ button trims remaining sets to fit your minutes"],["injury","Injury flags","Mark sore joints; the generator steers around them"],["planner","Weekly planner","Assign a focus to each weekday"],["reorder","Reorder groups","▲▼ arrows to resequence a session"],["voice","Voice logging (experimental)","🎤 say “185 for 8” — needs internet, can mishear"],["wrapped","Year so far","Annual totals card on Progress"]];
+  { const F=[["heat","Training heatmap","26-week activity grid + streaks on Progress"],["confetti","PR confetti","Celebrate new records when you finish"],["recap","Weekly recap","Last-7-days summary card on the Train tab"],["notes","Setup notes","📌 per-exercise notes (pin heights, seat position) via •••"],["bw","Bodyweight log","Quick weigh-ins + 7-day average on Progress"],["standards","Strength standards","Est. 1RM vs bodyweight levels on Progress"],["ghost","Ghost pace","Live sets/time vs your last same-focus session"],["metro","Tempo metronome","Audible tick on tempo-cued lifts via •••"],["deload","Deload hints","Flags 3 rising weeks + high RPE"],["bigrest","Full-screen rest timer","Giant countdown; tap to shrink; returns for the last 10s"],["budget","Time budget","⏱ button trims remaining sets to fit your minutes"],["injury","Injury flags","Mark sore joints; the generator steers around them"],["planner","Weekly planner","Assign a focus to each weekday"],["reorder","Reorder groups","▲▼ arrows to resequence a session"],["voice","Voice logging (experimental)","🎤 say “185 for 8” — needs internet, can mishear"],["wrapped","Year so far","Annual totals card on Progress"],["coach","Coach check-in","Weekly check-in reminder on Today and a debrief offer after each workout"]];
     let fb=F.map(([k,n,d])=>`<div class="frow"><label>${n}<small>${d}</small></label><div class="sw ${feat(k)?"on":""}" data-action="feat" data-k="${k}"></div></div>`).join("");
     if(feat("injury")) fb+=`<div class="eq-cat" style="margin:14px 0 6px">Sore / protect right now</div><div class="cb-row">${INJ_AREAS.map(([k,n])=>`<button class="chip ${STATE.settings.injuries.includes(k)?"on":""}" data-action="injury" data-a="${k}">${n}</button>`).join("")}</div><div class="hint">Flagged areas get strongly avoided by the generator (not banned) and marked ⚠ on cards. Unflag when healed.</div>`;
     if(feat("planner")){ const DN=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]; const opts=["","push","pull","lower","core","metcon","bike","ski","sledS","ruck","custom"];
@@ -3130,8 +3138,17 @@ function renderSettings(){
         return `<div class="planrow"><span class="pd">${d}</span>${sel("am")}${sel("pm")}</div>`; }).join("")+`<div class="hint" style="margin-top:4px">Two slots a day — morning cardio, afternoon lift. The Train tab pre-selects whichever fits the time of day.</div>`; }
     html+=accSection("features","Features",Object.keys(STATE.settings.feat).filter(k=>feat(k)).length+" on",fb,`<div class="hint" style="margin-bottom:8px">Flip any of these on or off — they're all optional.</div>`); }
   html+=libEntryPanel();
-  html+=`<div class="panel"><div class="eyebrow">Claude Coach</div><div class="hint" style="margin:8px 0 12px">“Export to Claude” sends a coach brief (your setup, plan, recovery, last 10 sessions and the exercises you can do) to the Claude app. Ask it to review your training or build a workout. Paste its reply into “Import from Claude”: you see every change before anything is applied.${(s.customExercises||[]).length?` Custom exercises from Claude: ${(s.customExercises||[]).map(x=>esc(x.name)).join(", ")}.`:""}</div>
-    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-action="coachexport">Export to Claude</button><button class="btn sm" data-action="coachimport">Import from Claude</button></div></div>`;
+  { const c=coachSt(), now=Date.now(); const live=(s.customExercises||[]).filter(x=>!x.retired);
+  let ch=`<div class="hint" style="margin:8px 0 12px">Your coach is Claude, in the Claude app. <b>Check in</b> sends your week, with numbers the app works out, for a weekly review. <b>Export</b> sends the same brief for any question. Paste Claude's reply into <b>Import from Claude</b>: you see every change before anything is applied. <a href="https://github.com/mrd6x3HEQ6exT/garage-training/blob/main/COACH.md" target="_blank" rel="noopener" style="color:var(--ink)">Setup steps</a>${live.length?` · Custom exercises from Claude: ${live.map(x=>esc(x.name)).join(", ")}.`:""}</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm primary" data-action="coachcheckin">Check in now</button><button class="btn sm" data-action="coachexport">Export to Claude</button><button class="btn sm" data-action="coachimport">Import from Claude</button></div>
+    <div class="frow" style="margin-top:12px"><label>Check-in day<small>${feat("coach")?"Today reminds you that day":"Reminder is off (Features → Coach check-in)"}${c.lastCheckin?" · last check-in "+esc(shortDate(c.lastCheckin)):""}</small></label><select class="in" data-coachday style="max-width:100px">${COACH_DAYS.map((d,i)=>`<option value="${i}" ${c.checkinDay===i?"selected":""}>${d}</option>`).join("")}</select></div>`;
+  ch+=`<div class="eq-cat" style="margin:14px 0 6px">Training block</div>`;
+  if(c.block){ const b=c.block; ch+=`<div class="hint" style="color:var(--ink)"><b>${esc(b.name)}</b> — ${esc(blockLine(b,now))}<br><span style="color:var(--muted)">${b.weeks} weeks from ${esc(shortDate(parseYmd(b.start)))}${b.deload?` · deload week ${b.deload}`:""}${b.goal?` · ${esc(b.goal)}`:""}</span>${b.targets.length?`<br><span style="color:var(--muted)">Targets: ${b.targets.map(esc).join(" · ")}</span>`:""}</div><div class="row" style="margin-top:6px"><button class="btn ghost sm" data-action="coachblockend">End block…</button></div>`; }
+  else ch+=`<div class="hint">None running. Your coach can set one (for example 6 weeks with a deload) when you agree on a focus.</div>`;
+  ch+=`<div class="eq-cat" style="margin:14px 0 6px">Coach notes (${c.notes.length}/${NOTE_MAX})</div>`;
+  if(!c.notes.length) ch+=`<div class="hint">None yet. Your coach adds notes when you agree on something, so the next chat remembers it.</div>`;
+  ch+=c.notes.map(n=>{ const rv=n.review?parseYmd(n.review):null; return `<div style="display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line)"><span style="flex:1 1 auto;min-width:0"><span class="hint">${COACH_NOTE_KINDS[n.kind]}${n.t?" · "+esc(shortDate(n.t)):""}${rv!=null?` · review ${esc(shortDate(rv))}${rv<=dayStart(now)?` <b style="color:var(--amber)">due</b>`:""}`:""}</span><br><span style="font-size:13px;line-height:1.4">${esc(n.text)}</span></span><button class="btn ghost sm" data-action="coachnoterm" data-id="${esc(n.id)}" title="Remove note" style="flex:none">✕</button></div>`; }).join("");
+  html+=`<div class="panel"><div class="eyebrow">Claude Coach</div>${ch}</div>`; }
   html+=`<div class="panel"><div class="eyebrow">Data</div><div class="hint" style="margin:8px 0 12px">Stored on this device. ${UI.persisted===true?`<b style="color:var(--ready)">Protected</b> — the browser won’t clear it to free up space.`:UI.persisted===false?`<b style="color:var(--amber)">Not protected</b> — the browser may clear it when the phone is low on space. Install the app (⋮ → Add to Home screen) and keep backups.`:`Keep backups — this browser doesn’t say whether it keeps app data permanently.`}</div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-action="sync">Sync / transfer ↔ device</button><button class="btn sm" data-action="export">Save backup file</button>${(canShareFiles()||hasFolderPicker())?`<button class="btn sm" data-action="sharebk">Send to Drive</button>`:""}<button class="btn sm" data-action="exportcsv">Export CSV</button><button class="btn sm" data-action="importfile">Import backup file</button></div>
     <div class="hint" style="margin-top:8px">${s.lastBackupTs?`Last backup: ${new Date(s.lastBackupTs).toLocaleDateString(undefined,{month:"short",day:"numeric"})} · ${unbackedCount()} session${unbackedCount()===1?"":"s"} since.`:"No backup saved yet — save one now to be safe."} <b>CSV</b> exports every set for Sheets or any other app.</div>
@@ -3300,11 +3317,149 @@ function mergeCustomExercises(){
   if(STATE.settings.customExercises&&keep.length!==STATE.settings.customExercises.length) STATE.settings.customExercises=keep; }
 // usable for NEW picks: built-in, or a custom exercise that isn't retired
 function usableEx(id){ const e=exById(id); return e&&!e.retired?e:null; }
-function coachBrief(){
+/* ---------------- Training Coach (v49): memory, blocks, check-ins, the app's own numbers ----------------
+   The coach is Claude, in the Claude app (no API key: briefs go out through the share sheet, replies
+   come back through Import). The app is the coach's MEMORY and its CALCULATOR: coach notes and the
+   training block live in STATE.settings.coach (so backups carry them and every brief starts with them),
+   and coachNumbers() works out trends, stalls and weekly sets here, so Claude never does arithmetic
+   from raw logs. Everything Claude sends still goes through coachPlan()'s preview and coachApply(). */
+// COACHING.md §2–3 (user-approved 2026-10-19). The ONE copy: audit.js reads these two lines out of
+// index.html, so keep each on ONE line with JSON-style quoted keys (mistake.md: two-formulas-diverge).
+const VOLUME_TARGETS={"chest":[8,14],"back":[10,18],"shoulders":[8,16],"biceps":[6,12],"triceps":[6,12],"quads":[10,16],"hams":[8,14],"glutes":[8,16],"calves":[6,10],"core":[10,16],"erectors":[3,8]};
+const BALANCE_TARGETS={"push:pull":{"range":[0.8,1.2],"top":["chest","shoulders","triceps"],"bottom":["back","biceps"]},"quads:hams":{"range":[0.8,1.2],"top":["quads"],"bottom":["hams"]}};
+const COACH_NOTE_KINDS={goal:"Goal",decision:"Decision",watch:"Watch"};
+const NOTE_MAX=40, NOTE_LEN=300, DAY_MS=86400000;
+const hasOwnKey=(o,k)=>typeof k==="string"&&Object.prototype.hasOwnProperty.call(o,k);
+function dayStart(t){ const d=new Date(t); d.setHours(0,0,0,0); return d.getTime(); }
+// "2026-11-16" -> local midnight (ms), or null. Rejects 2026-02-31 and the like.
+function parseYmd(v){ if(typeof v!=="string") return null; const m=v.match(/^(\d{4})-(\d{2})-(\d{2})$/); if(!m) return null; const d=new Date(+m[1],+m[2]-1,+m[3]); return (d.getFullYear()===+m[1]&&d.getMonth()===+m[2]-1&&d.getDate()===+m[3])?d.getTime():null; }
+function ymdOf(t){ const d=new Date(t); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+const shortDate=t=>new Date(t).toLocaleDateString(undefined,{month:"short",day:"numeric"});
+function noteText(v){ return typeof v==="string"?v.replace(/\s+/g," ").trim():""; }
+// ONE validator for a coach note however it arrives (Claude reply, backup, storage) — same lesson as
+// customDefErrors (v48 QA: a malformed backup entry crashed Setup). [] = valid.
+function coachNoteErrors(a){ if(!a||typeof a!=="object") return ["not an object"]; const bad=[];
+  if(!hasOwnKey(COACH_NOTE_KINDS,a.kind)) bad.push("kind must be goal, decision or watch");
+  const tx=noteText(a.text); if(tx.length<3||tx.length>NOTE_LEN) bad.push("text must be 3–"+NOTE_LEN+" characters");
+  if(a.review!=null&&a.review!==""&&parseYmd(a.review)==null) bad.push("review must be a date like 2026-12-01");
+  return bad; }
+// now = Date.now() for a block Claude sends (start must be within 4 weeks of today); null for a stored one.
+function coachBlockErrors(b,now){ if(!b||typeof b!=="object") return ["not an object"]; const bad=[];
+  const nm=noteText(b.name); if(nm.length<2||nm.length>40) bad.push("name must be 2–40 characters");
+  if(!Number.isInteger(b.weeks)||b.weeks<2||b.weeks>16) bad.push("weeks must be a whole number from 2 to 16");
+  const st=parseYmd(b.start); if(st==null) bad.push("start must be a date like 2026-11-16");
+  else if(now!=null&&Math.abs(st-dayStart(now))>28*DAY_MS) bad.push("start must be within 4 weeks of today");
+  if(b.goal!=null&&(typeof b.goal!=="string"||noteText(b.goal).length>200)) bad.push("goal must be text up to 200 characters");
+  if(b.targets!=null&&(!Array.isArray(b.targets)||b.targets.length>6||b.targets.some(x=>typeof x!=="string"||!noteText(x)||noteText(x).length>80))) bad.push("targets must be up to 6 lines of up to 80 characters");
+  const dl=b.deload_week!=null?b.deload_week:b.deload; if(dl!=null&&(!Number.isInteger(dl)||dl<1||!Number.isInteger(b.weeks)||dl>b.weeks)) bad.push("deload_week must be a week number inside the block");
+  return bad; }
+function normBlock(b){ const dl=b.deload_week!=null?b.deload_week:b.deload; return {name:noteText(b.name),weeks:b.weeks,start:b.start,goal:noteText(b.goal||""),targets:(b.targets||[]).map(noteText),deload:dl||null,t:Number.isFinite(b.t)?b.t:0}; }
+function newNoteId(){ return "n"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36); }
+// The coach state, cleaned on every read: anything malformed (old app, hand-edited or hostile
+// backup) is dropped instead of crashing Today, Setup or the brief.
+function coachSt(){ const s=STATE.settings; let c=s.coach; if(!c||typeof c!=="object"||Array.isArray(c)) c=s.coach={};
+  if(!Array.isArray(c.notes)) c.notes=[];
+  c.notes=c.notes.filter(n=>n&&typeof n.id==="string"&&/^n[a-z0-9]{1,16}$/.test(n.id)&&!coachNoteErrors(n).length).slice(0,NOTE_MAX)
+    .map(n=>Object.assign({id:n.id,t:Number.isFinite(n.t)?n.t:0,kind:n.kind,text:noteText(n.text)},n.review?{review:n.review}:{}));
+  c.block=(c.block&&!coachBlockErrors(c.block,null).length)?normBlock(c.block):null;
+  if(!Number.isInteger(c.checkinDay)||c.checkinDay<0||c.checkinDay>6) c.checkinDay=0;
+  if(!Number.isFinite(c.lastCheckin)) c.lastCheckin=0;
+  if(!Number.isFinite(c.blockEnded)) c.blockEnded=0;
+  c.gone=(Array.isArray(c.gone)?c.gone:[]).filter(x=>typeof x==="string").slice(-200); // removed note ids: a restore must not bring them back
+  return c; }
+// Where today falls in a block: {before,inDays} | {wk,deload} | {done,daysOver}
+function blockWeek(b,now){ if(!b) return null; const st=parseYmd(b.start); if(st==null) return null;
+  const days=Math.round((dayStart(now)-st)/DAY_MS);
+  if(days<0) return {before:true,inDays:-days};
+  const wk=Math.floor(days/7)+1; if(wk>b.weeks) return {done:true,daysOver:days-b.weeks*7};
+  return {wk,deload:b.deload===wk}; }
+function blockLine(b,now){ const w=blockWeek(b,now); if(!w) return "";
+  if(w.before) return "starts "+shortDate(parseYmd(b.start))+" ("+w.inDays+" day"+(w.inDays===1?"":"s")+")";
+  if(w.done) return "finished — ask your coach about the next block";
+  return "week "+w.wk+" of "+b.weeks+(w.deload?" · deload week":""); }
+// Due = the latest check-in day (today or earlier this week) has passed without a check-in.
+function checkinDue(now){ if(!feat("coach")||!STATE.workouts.some(w=>!w.ref)) return false; const c=coachSt();
+  const back=(new Date(now).getDay()-c.checkinDay+7)%7; const due=dayStart(dayStart(now)-back*DAY_MS+12*3600000);
+  return c.lastCheckin<due; }
+// Per exercise over the last `weeks`: best set per session (est. max for loaded sets, reps or
+// seconds otherwise). Sets done on a worn-muscle lighter day (cutFrom) are left out so a planned
+// dip never reads as a decline. Stalled = 4+ sessions and the last 3 never beat the best before them.
+function liftTrends(now,weeks){ const since=now-weeks*7*DAY_MS; const by={};
+  STATE.workouts.forEach(w=>{ if(w.ref||!(w.date>since)) return; (w.exercises||[]).forEach(e=>{ const base=exById(e.id); if(!base||base.type!=="strength") return;
+    let best=null; (e.sets||[]).forEach(s=>{ if(!s.done||s.drop||s.cutFrom!=null) return; const wt=parseFloat(s.w), r=parseFloat(s.reps); if(!(r>0)) return;
+      const load=wt>0, c={load,sc:load?est1RM(wt,r):r,w:load?wt:0,r};
+      if(!best||(c.load&&!best.load)||(c.load===best.load&&c.sc>best.sc)) best=c; });
+    if(best) (by[e.id]=by[e.id]||[]).push(Object.assign({date:w.date},best)); }); });
+  const out=[]; Object.keys(by).forEach(id=>{ let ss=by[id].sort((a,b)=>a.date-b.date); const anyLoad=ss.some(x=>x.load); ss=ss.filter(x=>x.load===anyLoad); if(ss.length<2) return;
+    const first=ss[0], last=ss[ss.length-1]; const pct=first.sc>0?(last.sc-first.sc)/first.sc*100:0;
+    let status=pct>2?"up":"flat";
+    if(ss.length>=4&&Math.max(...ss.slice(-3).map(x=>x.sc))<=Math.max(...ss.slice(0,-3).map(x=>x.sc))) status="stalled";
+    if(pct<-5) status="down";
+    out.push({id,n:ss.length,first,last,pct,status,load:anyLoad}); });
+  return out.sort((a,b)=>b.n-a.n||b.last.date-a.last.date); }
+// The numbers section of the brief. Worked out here, once, from the same functions the app uses.
+function coachNumbers(now){ now=now||Date.now(); const s=STATE.settings; const real=STATE.workouts.filter(w=>!w.ref&&Number.isFinite(w.date)); let t="";
+  // strength and cardio counted apart: the plan's morning cardio slots are often done without
+  // being logged, and a single total ("3 of 10") read as missed lifting sessions
+  const STR=["push","pull","lower","core","custom"]; const plan=s.plan||{}; const slots=[];
+  if(feat("planner")) [0,1,2,3,4,5,6].forEach(i=>["am","pm"].forEach(sl=>{ const v=plan[i]&&typeof plan[i]==="object"?plan[i][sl]:null; if(v) slots.push(v); }));
+  const pS=slots.filter(v=>STR.includes(v)).length, pC=slots.length-pS;
+  const isC=w=>!!w.cardio||(!STR.includes(w.focus)&&!(w.exercises||[]).length);
+  const wk=[0,1,2,3].map(i=>{ const ws=real.filter(w=>w.date>now-(i+1)*7*DAY_MS&&w.date<=now-i*7*DAY_MS); const c=ws.filter(isC).length; return {s:ws.length-c,c}; });
+  t+="Sessions logged in the last 7 days: "+wk[0].s+" strength"+(slots.length?" (plan: "+pS+" a week)":"")+", "+wk[0].c+" cardio"+(slots.length?" (plan: "+pC+" a week)":"")+". The 3 weeks before (newest first): strength "+wk.slice(1).map(x=>x.s).join(", ")+"; cardio "+wk.slice(1).map(x=>x.c).join(", ")+". Cardio I did without logging it in the app isn't counted.\n";
+  const lastW=real.reduce((a,w)=>!a||w.date>a.date?w:a,null), firstW=real.reduce((a,w)=>!a||w.date<a.date?w:a,null);
+  const ago=lastW?Math.max(0,Math.round((dayStart(now)-dayStart(lastW.date))/DAY_MS)):0;
+  t+=lastW?"Last session: "+shortDate(lastW.date)+" ("+(lastW.focusName||lastW.focus||"session")+"), "+(ago===0?"today":ago===1?"yesterday":ago+" days ago")+".\n":"No sessions logged yet.\n";
+  const v28=weeklyVolume(28), v7=weeklyVolume(7); const young=firstW&&firstW.date>now-28*DAY_MS;
+  t+="\nWeekly hard sets per muscle (main muscle 1, helper 0.5): 4-week average | last 7 days | my target → status"+(young?" (I've only logged since "+shortDate(firstW.date)+", so the 4-week average reads low)":"")+"\n";
+  MUSCLE_ORDER.forEach(m=>{ const a=(v28[m]||0)/4, tg=VOLUME_TARGETS[m]; t+="  "+(MUSCLE_LABEL[m]||m)+": "+a.toFixed(1)+" | "+(v7[m]||0).toFixed(1)+(tg?" | "+tg[0]+"–"+tg[1]+" → "+(a<tg[0]?"LOW":a>tg[1]?"HIGH":"ok"):"")+"\n"; });
+  Object.keys(BALANCE_TARGETS).forEach(k=>{ const b=BALANCE_TARGETS[k]; const top=b.top.reduce((x,m)=>x+(v28[m]||0),0), bot=b.bottom.reduce((x,m)=>x+(v28[m]||0),0); if(!top&&!bot) return;
+    const r=top/Math.max(1,bot); t+="  Balance "+k+": "+r.toFixed(2)+" (target "+b.range[0]+"–"+b.range[1]+") → "+(r<b.range[0]?"LOW":r>b.range[1]?"HIGH":"ok")+"\n"; });
+  const tr=liftTrends(now,8);
+  t+="\nLifts, last 8 weeks (best set per session; est. max = weight × (1 + reps/30); lighter recovery days left out):\n";
+  if(!tr.length) t+="  not enough repeat sessions yet\n";
+  tr.slice(0,18).forEach(x=>{ const e=exById(x.id); const lab=y=>y.load?(+y.w)+"×"+y.r:(e&&e.metric==="time"?y.r+"s":y.r+" reps");
+    t+="  "+(e?exDisplayName(e):x.id)+" ["+x.id+"]: "+x.n+" sessions · "+shortDate(x.first.date)+" "+lab(x.first)+" → "+shortDate(x.last.date)+" "+lab(x.last)+" · "+(x.load?"est. max ":"")+(x.pct>=0?"+":"")+x.pct.toFixed(0)+"% · "+x.status.toUpperCase()+"\n"; });
+  const sd=tr.filter(x=>x.status==="stalled"||x.status==="down"); if(sd.length) t+="  Stalled or down: "+sd.map(x=>{ const e=exById(x.id); return e?exDisplayName(e):x.id; }).join(", ")+"\n";
+  const prs=[]; real.filter(w=>w.date>now-7*DAY_MS).forEach(w=>(Array.isArray(w.prs)?w.prs:[]).forEach(p=>prs.push(p.name+" "+p.w+"×"+p.reps+" ("+shortDate(w.date)+")")));
+  t+="New bests in the last 7 days: "+(prs.length?prs.join(", "):"none")+".\n";
+  const rpeIn=(a,b)=>{ const xs=[]; real.forEach(w=>{ if(w.date>now-b*DAY_MS&&w.date<=now-a*DAY_MS) (w.exercises||[]).forEach(e=>{ const v=parseFloat(e.rpe); if(v>0) xs.push(v); }); }); return xs; };
+  const avg=xs=>(xs.reduce((a,b)=>a+b,0)/xs.length).toFixed(1); const r1=rpeIn(0,14), r0=rpeIn(14,28);
+  t+=r1.length?"Effort (RPE I logged): last 2 weeks "+avg(r1)+" from "+r1.length+" rating"+(r1.length===1?"":"s")+(r0.length?"; the 2 weeks before "+avg(r0):"")+".\n":"Effort: no RPE logged in the last 2 weeks.\n";
+  if(feat("bw")){ const bw=(STATE.bw||[]).filter(x=>x&&Number.isFinite(x.t)&&parseFloat(x.w)>0).sort((a,b)=>b.t-a.t);
+    if(bw.length){ const l=bw[0], o=bw.find(x=>x.t<=l.t-28*DAY_MS); const d=o?parseFloat(l.w)-parseFloat(o.w):0;
+      t+="Bodyweight: "+(+l.w)+" lb on "+shortDate(l.t)+(o?" · "+(+o.w)+" lb on "+shortDate(o.t)+" ("+(d>0?"+":"")+d.toFixed(1)+" lb)":"")+".\n"; } }
+  return t; }
+// What each kind of brief asks for, so the user doesn't have to type the request.
+const COACH_ASKS={
+  checkin:"Weekly check-in. Using COACH'S NUMBERS and your coach notes: 1) how my week went, in 2–3 lines; 2) what is progressing and what has stalled; 3) at most 3 changes for next week, each with one line of why; 4) update your coach notes (add what we decide, remove what is done or out of date). If a training block is running, say where I am in it and whether it is on track.",
+  debrief:"Debrief THE SESSION TO DEBRIEF: what went well, anything that looks off (missed reps, effort, a skipped exercise, my note), and the target for next time on its main lifts. Keep it short. Add a watch note only if something needs following up.",
+  short:"I'm short on time today; I'll tell you how many minutes I have. If I've started, tell me which exercises and sets to keep and which to skip so I finish in time (I'll do it in the app). If I haven't started, give me a shorter workout as a workout action.",
+  hurts:"Something hurts or feels off today; I'll tell you what. Adjust today's workout around it conservatively. If I've started, tell me what to swap or skip (I'll do it in the app); if I haven't, give me an adjusted workout as a workout action. Add a watch note so we follow up.",
+  gear:"A piece of my equipment isn't available today; I'll tell you which. If I've started, tell me what to swap in for anything that needs it (I'll do it in the app); if I haven't, give me the workout without it as a workout action.",
+  question:""};
+// The coaching rules ride in every brief, so the coach behaves the same with or without a Claude
+// Project and the rules can't drift between a project file and the app.
+const COACH_RULES=[
+  "Use COACH'S NUMBERS as given: the app worked them out from my log. Don't recalculate them from the session list.",
+  "Read COACH NOTES first: they are what we agreed before. Keep them current with note / note_remove (decisions, goals, things to watch, with a review date when it helps).",
+  "Keep replies short and phone-readable: what to do first, then why, in plain words.",
+  "Weekly set targets and balance are my coaching standard (in COACH'S NUMBERS). Don't change them; point out when I'm off them.",
+  "The app plans my sessions itself (each day's must-have exercises, pairing and order rules). Steer it with prefer/avoid, pin, ban, settings and the weekly plan. Build a workout only for a one-off or when I ask.",
+  "Progression is the app's: when I reach the top of the rep range on every set it adds 5 lb (10 lb on barbell lower-body lifts). Don't give me different weight jumps. For a stalled lift, change reps, the exercise or the volume instead.",
+  "Never coach through sharp or worsening pain, numbness, or joint pain that changes how I move: swap or rest it, and tell me to see a doctor or physical therapist if it is severe or lasts more than a week. Normal muscle soreness is fine.",
+  "Explain every change in your reply before it appears in the rackroll block. Ask me first before changing my goal, my weekly plan days or my banned exercises.",
+  "Training blocks: set one when we agree on a 4–8 week focus, with the deload week (usually the last). The app shows the week and the deload, but it does not lighten sessions by itself: in a deload week, tell me what to change or give me deload workouts.",
+  "If something in this brief looks wrong (a weight, missing sessions), say so instead of building on it."];
+function coachBrief(kind,opts){
+  kind=hasOwnKey(COACH_ASKS,kind)?kind:"general"; opts=opts||{};
   const s=STATE.settings, G=goalDef(), owned=ownedCaps(), blocked=new Set(s.blocked||[]), nm=id=>{ const e=exById(id); return e?exDisplayName(e):id; };
-  let t="RACK & ROLL — COACH BRIEF\napp "+BUILD+" · "+new Date().toLocaleDateString(undefined,{weekday:"long",year:"numeric",month:"long",day:"numeric"})+"\n\n";
+  const c=coachSt(), now=Date.now();
+  const title={checkin:"WEEKLY CHECK-IN",debrief:"SESSION DEBRIEF"}[kind]||"COACH BRIEF";
+  let t="RACK & ROLL — "+title+"\napp "+BUILD+" · "+new Date(now).toLocaleDateString(undefined,{weekday:"long",year:"numeric",month:"long",day:"numeric"})+"\n\n";
   t+="== HOW TO HELP ME ==\n"+
-"You are my strength coach. I train alone in a garage gym with the equipment below and log every session in the Rack & Roll app. Use everything in this brief: goal, weekly plan, recovery, recent sessions (weights, reps, effort) and the exercise list.\n"+
+"You are my strength and conditioning coach. I train alone in a garage gym with the equipment below and log every session in the Rack & Roll app. Use everything in this brief: your notes, goal, weekly plan, the app's numbers, recovery, recent sessions (weights, reps, effort) and the exercise list.\n"+
+"Coaching rules:\n"+COACH_RULES.map((r,i)=>"  "+(i+1)+". "+r).join("\n")+"\n"+
 "Give specific, practical answers. When you suggest workouts or changes, use ONLY exercise ids from \"EXERCISES I CAN DO\" (or define a custom exercise, below).\n"+
 "To change the app, end your reply with ONE code block that starts with ```rackroll and holds JSON like this:\n"+
 "{\"v\":1,\"actions\":[ ... ]}\n"+
@@ -3319,7 +3474,19 @@ function coachBrief(){
 "  {\"do\":\"custom_exercise\",\"id\":\"cx_short_name\",\"name\":\"...\",\"pattern\":\"<"+COACH_PATTERNS.join(" | ")+">\",\"role\":\"<"+COACH_ROLES.join(" | ")+">\",\"primary\":[\"<muscle>\"],\"secondary\":[...],\"requires\":[\"<equipment capability>\"],\"cue\":\"one line\"}\n"+
 "     muscles: "+MUSCLE_ORDER.join(", ")+". requires = capabilities from MY EQUIPMENT. A custom exercise can then be used in a workout action.\n"+
 "  {\"do\":\"remove_custom\",\"id\":\"cx_...\"}\n"+
+"  {\"do\":\"note\",\"kind\":\"<goal | decision | watch>\",\"text\":\"one or two sentences\",\"review\":\"2026-12-01\"}  (your memory; review is optional; at most "+NOTE_MAX+" notes)\n"+
+"  {\"do\":\"note_remove\",\"id\":\"<note id from COACH NOTES>\"}\n"+
+"  {\"do\":\"block\",\"name\":\"Fat-loss base\",\"weeks\":6,\"start\":\""+ymdOf(now)+"\",\"goal\":\"one line\",\"targets\":[\"up to 6 short lines\"],\"deload_week\":6}  (weeks 2-16; start within 4 weeks of today; replaces any running block)\n"+
+"  {\"do\":\"end_block\"}\n"+
 "The app shows me every change before applying it. Leave the block out when you're only answering a question.\n\n";
+  if(COACH_ASKS[kind]) t+="== WHAT I WANT NOW ==\n"+COACH_ASKS[kind]+"\n\n";
+  t+="== COACH NOTES (your memory: what we agreed before) ==\n";
+  if(!c.notes.length) t+="  none yet\n";
+  c.notes.forEach(n=>{ const rv=n.review?parseYmd(n.review):null; t+="  ["+n.id+"] "+COACH_NOTE_KINDS[n.kind]+(n.t?" · "+shortDate(n.t):"")+": "+n.text+(rv!=null?" (review "+shortDate(rv)+(rv<=dayStart(now)?" — DUE":"")+")":"")+"\n"; });
+  t+="\n== TRAINING BLOCK ==\n";
+  if(c.block){ const b=c.block; t+="  "+b.name+": "+blockLine(b,now)+" · "+b.weeks+" weeks from "+shortDate(parseYmd(b.start))+(b.deload?" · deload week "+b.deload:"")+"\n"+(b.goal?"  Goal: "+b.goal+"\n":"")+(b.targets.length?"  Targets: "+b.targets.join("; ")+"\n":""); }
+  else t+="  none running\n";
+  t+="Last check-in: "+(c.lastCheckin?shortDate(c.lastCheckin):"none yet")+".\n\n";
   t+="== MY SETUP ==\n";
   t+="Goal: "+G.name+" — "+(G.blurb||"")+"\n";
   t+="Session length (what the app will build): Push "+resolvedDuration("push")+" min, Pull "+resolvedDuration("pull")+" min, Lower "+resolvedDuration("lower")+" min. Style: "+(G.circuit?"circuits (set by goal)":G.straight?"straight sets (set by goal)":s.mode)+". Experience: "+(s.experience||"?")+".\n";
@@ -3335,9 +3502,11 @@ function coachBrief(){
   t+="\n== MY EQUIPMENT (capabilities in brackets) ==\n";
   (STATE.equipment||[]).filter(x=>x.on).forEach(x=>{ t+="  "+x.name+(x.note?" ("+x.note+")":"")+" ["+(x.caps||[]).join(",")+"]\n"; });
   const r=readiness(); t+="\n== RECOVERY NOW (100 = fresh) ==\n  "+MUSCLE_ORDER.map(m=>(MUSCLE_LABEL[m]||m)+" "+Math.round((r[m]!=null?r[m]:1)*100)).join(" · ")+"\n";
-  const vol=weeklyVolume(28); t+="\n== LAST 4 WEEKS: hard sets per week (main muscle 1, helper 0.5) ==\n  "+MUSCLE_ORDER.map(m=>(MUSCLE_LABEL[m]||m)+" "+((vol[m]||0)/4).toFixed(1)).join(" · ")+"\n";
+  t+="\n== COACH'S NUMBERS (worked out by the app from my log: use these as given) ==\n"+coachNumbers(now);
   if(STATE.current) t+="\n== TODAY'S WORKOUT (not finished yet) ==\n"+exportSessionTxt(STATE.current,"current").split("\nSETTINGS CONTEXT")[0]+"\n";
-  const recent=STATE.workouts.filter(w=>!w.ref).slice(0,10);
+  const dw=kind==="debrief"&&opts.w&&!opts.w.ref?opts.w:null;
+  if(dw) t+="\n== THE SESSION TO DEBRIEF ==\n"+exportSessionTxt(dw,"log").split("\nSETTINGS CONTEXT")[0]+"\n";
+  const recent=STATE.workouts.filter(w=>!w.ref&&w!==dw).slice(0,10);
   t+="\n== MY LAST "+recent.length+" SESSIONS (newest first) ==\n";
   recent.forEach(w=>{ t+=exportSessionTxt(w,"log").split("\nSETTINGS CONTEXT")[0]+"\n"; });
   t+="\n== EXERCISES I CAN DO (id | name | pattern | role | muscles: main / helpers | equipment) ==\n";
@@ -3391,10 +3560,31 @@ function coachPlan(d){
       s.customExercises=(s.customExercises||[]).map(x=>x.id===id?Object.assign({},x,{retired:true}):x);
       s.pinned=(s.pinned||[]).filter(x=>x!==id); s.blocked=(s.blocked||[]).filter(x=>x!==id); if(s.recWeights) delete s.recWeights[id];
       (STATE.templates||[]).forEach(t=>{ t.items=(t.items||[]).filter(x=>x!==id); t.groups=(t.groups||[]).map(g=>Object.assign({},g,{items:(g.items||[]).filter(x=>x!==id)})).filter(g=>g.items.length); }); }}); });
+  // v49 coach memory. Removals are worked out first (and applied first, in coachApply), so a
+  // reply that removes an old note and adds a new one works even when the notes are full.
+  const cst=coachSt(), notesRemoved=new Set(), pendNotes=[]; let blockSeen=false;
+  acts.filter(a=>a&&a.do==="note_remove").forEach(a=>{ const id=typeof a.id==="string"?a.id:""; const n=cst.notes.find(x=>x.id===id);
+    if(!n){ out.skipped.push("Remove note: no coach note \""+id.slice(0,40)+"\"."); return; } if(notesRemoved.has(id)) return; notesRemoved.add(id);
+    out.changes.push({kind:"note_remove",desc:"Remove coach note: "+n.text,apply:()=>{ const cc=coachSt(); cc.notes=cc.notes.filter(x=>x.id!==id); cc.gone.push(id); }}); });
   acts.forEach(a=>{
     if(!a||typeof a!=="object"){ out.skipped.push("An action that isn't an object."); return; }
     const kind=a.do;
-    if(kind==="custom_exercise"||kind==="remove_custom") return;
+    if(kind==="custom_exercise"||kind==="remove_custom"||kind==="note_remove") return;
+    if(kind==="note"){ const errs=coachNoteErrors(a); if(errs.length){ out.skipped.push("Coach note: "+errs.join("; ")+"."); return; }
+      const text=noteText(a.text), low=text.toLowerCase();
+      if(cst.notes.some(n=>!notesRemoved.has(n.id)&&n.text.toLowerCase()===low)||pendNotes.includes(low)){ out.skipped.push("Coach note \""+text.slice(0,60)+"\": already noted."); return; }
+      if(cst.notes.length-notesRemoved.size+pendNotes.length>=NOTE_MAX){ out.skipped.push("Coach note \""+text.slice(0,60)+"\": the notes are full ("+NOTE_MAX+"). Remove old ones first."); return; }
+      pendNotes.push(low); const review=a.review||""; const nk=a.kind;
+      out.changes.push({kind:"note",desc:"Coach note ("+COACH_NOTE_KINDS[nk].toLowerCase()+"): "+text+(review?" — review "+shortDate(parseYmd(review)):""),apply:()=>{
+        const cc=coachSt(); cc.notes.push(Object.assign({id:newNoteId(),t:Date.now(),kind:nk,text},review?{review}:{})); }}); return; }
+    if(kind==="block"){ if(blockSeen){ out.skipped.push("Training block: only one per reply — the first one is used."); return; }
+      const errs=coachBlockErrors(a,Date.now()); if(errs.length){ out.skipped.push("Training block: "+errs.join("; ")+"."); return; }
+      blockSeen=true; const nb=normBlock(a); const cur=cst.block;
+      out.changes.push({kind:"block",desc:(cur?"Replace training block “"+cur.name+"” with “":"Start training block “")+nb.name+"”: "+nb.weeks+" weeks from "+shortDate(parseYmd(nb.start))+(nb.deload?", deload in week "+nb.deload:"")+(nb.goal?" — "+nb.goal:""),apply:()=>{
+        coachSt().block=Object.assign({},nb,{t:Date.now()}); }}); return; }
+    if(kind==="end_block"){ if(!cst.block){ out.skipped.push("End block: no training block is running."); return; }
+      if(blockSeen){ out.skipped.push("End block: this reply already starts a new block, which replaces it."); return; }
+      const nmB=cst.block.name; out.changes.push({kind:"end_block",desc:"End training block “"+nmB+"”",apply:()=>{ const cc=coachSt(); cc.block=null; cc.blockEnded=Date.now(); }}); return; }
     if(["ban","unban","pin","unpin","prefer","avoid","neutral"].includes(kind)){
       const raw=Array.isArray(a.ids)?a.ids:[]; const ids=[...new Set(raw.slice(0,200))]; const ok=[], bad=[], noCustom=[];
       ids.forEach(id=>{ if(!exists(id)){ bad.push(String(id)); return; }
@@ -3471,14 +3661,27 @@ function coachApply(plan){
   try{
     plan.changes.filter(c=>c.kind==="custom"||c.kind==="remove_custom").forEach(c=>c.apply());
     mergeCustomExercises();
-    plan.changes.filter(c=>c.kind!=="custom"&&c.kind!=="remove_custom").forEach(c=>c.apply());
+    plan.changes.filter(c=>c.kind==="note_remove").forEach(c=>c.apply());
+    plan.changes.filter(c=>c.kind!=="custom"&&c.kind!=="remove_custom"&&c.kind!=="note_remove").forEach(c=>c.apply());
   }catch(err){ const b=JSON.parse(snap); STATE.settings=b.settings; STATE.templates=b.templates; STATE.current=b.current; mergeCustomExercises();
     return {ok:false,error:(err&&err.message)||String(err)}; }
   pSet(); pTpl(); pCur(); return {ok:true};
 }
-async function coachExport(){ const t=coachBrief();
-  try{ if(navigator.share){ await navigator.share({title:"Rack & Roll coach brief",text:t}); return; } }catch(e){ if(e&&e.name==="AbortError") return; }
-  if(copyText(t)) toast("Coach brief copied — paste it into Claude"); else toast("Couldn’t share or copy the brief"); }
+// Returns true when the brief left the app (shared or copied). A check-in counts as done only then:
+// cancelling the share sheet leaves the Today reminder up.
+async function coachExport(kind,opts){ const t=coachBrief(kind,opts); let sent=false;
+  try{ if(navigator.share){ await navigator.share({title:"Rack & Roll coach brief",text:t}); sent=true; } }catch(e){ if(e&&e.name==="AbortError") return false; }
+  if(!sent){ if(copyText(t)){ toast("Coach brief copied — paste it into Claude"); sent=true; } else { toast("Couldn’t share or copy the brief"); return false; } }
+  if(kind==="checkin"){ coachSt().lastCheckin=Date.now(); pSet(); render(); }
+  if(kind==="debrief"){ UI.debriefFor=null; if(STATE.tab==="log") renderLog(); }
+  return true; }
+// "Ask Claude about this workout": pick what you need, so the brief carries the request.
+function openCoachAsk(){ const m=document.getElementById("modal");
+  const opt=(k,label,sub)=>`<button class="btn" style="width:100%;text-align:left;margin:4px 0;display:block" data-action="coachask" data-k="${k}"><b>${label}</b><br><span class="hint" style="text-transform:none;letter-spacing:0">${sub}</span></button>`;
+  m.innerHTML=`<div class="mcard"><div class="mh">Ask your coach</div><div class="hint" style="margin:6px 0 8px">Sends today's workout and your training to the Claude app. Add the details there.</div>
+    ${opt("short","Short on time","Fit the rest into the minutes you have")}${opt("hurts","Something hurts","Adjust around it, carefully")}${opt("gear","Equipment missing","Swap what needs it")}${opt("question","Just a question","Ask anything")}
+    <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-action="coachclose">Cancel</button></div></div>`;
+  m.classList.add("show"); }
 function openCoachImport(){ const m=document.getElementById("modal");
   m.innerHTML=`<div class="mcard"><div class="mh">Import from Claude</div>
     <div class="hint" style="margin:6px 0 8px">Paste Claude's whole reply. The app reads the <b>rackroll</b> block at the end and shows every change before anything happens.</div>
@@ -3561,6 +3764,19 @@ function importData(json){
     if(Array.isArray(d.settings.injuries)) STATE.settings.injuries=[...new Set([...(STATE.settings.injuries||[]),...d.settings.injuries])];
     // v47: custom (Claude) exercises — union by id, the backup's copy wins
     if(Array.isArray(d.settings.customExercises)){ const byId={}; (STATE.settings.customExercises||[]).forEach(x=>{ if(x&&x.id) byId[x.id]=x; }); d.settings.customExercises.forEach(x=>{ if(x&&typeof x.id==="string"&&/^cx_[a-z0-9_]{2,30}$/.test(x.id)) byId[x.id]=x; }); STATE.settings.customExercises=Object.values(byId); mergeCustomExercises(); }
+    // v49 coach memory: notes merge by id (a note removed on either side stays removed), the
+    // newer block wins (an "End block" newer than the backup's block is kept), latest check-in wins.
+    { const b=d.settings.coach; if(b&&typeof b==="object"&&!Array.isArray(b)){ const c=coachSt();
+      const gone=new Set(c.gone.concat(Array.isArray(b.gone)?b.gone.filter(x=>typeof x==="string"):[]));
+      const have=new Set(c.notes.map(n=>n.id));
+      (Array.isArray(b.notes)?b.notes:[]).forEach(n=>{ if(n&&typeof n.id==="string"&&/^n[a-z0-9]{1,16}$/.test(n.id)&&!have.has(n.id)&&!gone.has(n.id)&&!coachNoteErrors(n).length){ c.notes.push(n); have.add(n.id); } });
+      c.notes=c.notes.filter(n=>!gone.has(n.id)); c.gone=[...gone];
+      if(b.block&&!coachBlockErrors(b.block,null).length){ const bt=Number.isFinite(b.block.t)?b.block.t:0;
+        if(bt>Math.max(c.block?c.block.t:0,c.blockEnded)) c.block=normBlock(b.block); }
+      if(Number.isFinite(b.blockEnded)&&b.blockEnded>c.blockEnded){ c.blockEnded=b.blockEnded; if(c.block&&c.block.t<b.blockEnded) c.block=null; }
+      if(Number.isInteger(b.checkinDay)&&b.checkinDay>=0&&b.checkinDay<=6) c.checkinDay=b.checkinDay;
+      if(Number.isFinite(b.lastCheckin)) c.lastCheckin=Math.max(c.lastCheckin,b.lastCheckin);
+      coachSt(); } }
   }
   if(Array.isArray(d.templates)&&d.templates.length){ const have=new Set((STATE.templates||[]).map(t=>t.id)); d.templates.forEach(t=>{ if(t&&t.id&&!have.has(t.id)) STATE.templates.push(t); }); pTpl(); }
   if(Array.isArray(d.bw)&&d.bw.length){ const seen=new Set((STATE.bw||[]).map(x=>x.t)); STATE.bw=[...(STATE.bw||[]),...d.bw.filter(x=>x&&x.t&&!seen.has(x.t))].sort((a,b)=>b.t-a.t); pBW(); }
@@ -3780,7 +3996,7 @@ view.addEventListener("click",e=>{
   if(a==="finish"){ if(!STATE.current) return; const any=STATE.current.exercises.some(e=>e.sets.some(s=>s.done))||(STATE.current.conditioning||[]).some(c=>(c.sets&&c.sets.some(s=>s.done))||c.done); if(!any){ toast("Mark a set or a conditioning drill done first"); return; }
     if(STATE.current.startedAt) STATE.current.actualSec=Math.round((Date.now()-STATE.current.startedAt)/1000);
     { const hs=STATE.current.hrStats; if(hs&&hs.n){ STATE.current.hrAvg=Math.round(hs.sum/hs.n); STATE.current.hrMax=hs.max; } else if(HR.readings.length){ STATE.current.hrAvg=Math.round(HR.readings.reduce((a,b)=>a+b,0)/HR.readings.length); STATE.current.hrMax=Math.max(...HR.readings); } delete STATE.current.hrStats; } HR.readings=[]; HR._lastP=0;
-    STATE.current.date=Date.now(); const prs=detectPRs(STATE.current); if(prs.length) STATE.current.prs=prs; STATE.current.exercises.forEach(e=>{ delete e._prev; delete e._dropManual; }); STATE.workouts.unshift(STATE.current); STATE.current=null; STATE.settings._focus=null; UI.openSwap.clear(); UI.openPlates.clear(); UI.openWarmup.clear();
+    STATE.current.date=Date.now(); const prs=detectPRs(STATE.current); if(prs.length) STATE.current.prs=prs; STATE.current.exercises.forEach(e=>{ delete e._prev; delete e._dropManual; }); STATE.workouts.unshift(STATE.current); UI.debriefFor=STATE.current.id; STATE.current=null; STATE.settings._focus=null; UI.openSwap.clear(); UI.openPlates.clear(); UI.openWarmup.clear();
     pWo(); pCur(); pSet(); stopRest(); stopWoTimer(); releaseWake(); STATE.tab="log"; render(); toast(prs.length?`🏆 ${prs.length} PR${prs.length>1?"s":""}! ${prs[0].name} ${prs[0].w}×${prs[0].reps}`:"Logged — nice work"); if(prs.length&&feat("confetti")) fireConfetti();
     { const ab=STATE.settings.autoBackup||"off"; if(ab!=="off") doBackup({mode:ab==="download"?"download":undefined,silent:true}); }
     return; }
@@ -3798,7 +4014,14 @@ view.addEventListener("click",e=>{
   if(a==="unban"){ STATE.settings.blocked=STATE.settings.blocked.filter(x=>x!==act.dataset.id); pSet(); renderSettings(); toast("Restored"); return; }
   if(a==="export"){ doBackup({mode:"download"}); return; }
   if(a==="sharebk"){ doBackup({}); return; }
-  if(a==="coachexport"){ coachExport(); return; }
+  if(a==="coachexport"){ coachExport("general"); return; }
+  if(a==="coachcheckin"){ coachExport("checkin"); return; }
+  if(a==="coachskip"){ coachSt().lastCheckin=Date.now(); pSet(); renderToday(); toast("Check-in skipped this week"); return; }
+  if(a==="coachaskmenu"){ openCoachAsk(); return; }
+  if(a==="coachdebrief"){ const w=STATE.workouts.filter(x=>!x.ref)[+act.dataset.i]; if(w) coachExport("debrief",{w}); return; }
+  if(a==="coachdebriefx"){ UI.debriefFor=null; renderLog(); return; }
+  if(a==="coachnoterm"){ const c=coachSt(); const n=c.notes.find(x=>x.id===act.dataset.id); if(!n||!confirm("Remove this coach note?\n\n“"+n.text+"”")) return; c.notes=c.notes.filter(x=>x.id!==n.id); c.gone.push(n.id); pSet(); renderSettings(); return; }
+  if(a==="coachblockend"){ const c=coachSt(); if(!c.block||!confirm("End the training block “"+c.block.name+"”?")) return; c.block=null; c.blockEnded=Date.now(); pSet(); renderSettings(); toast("Block ended"); return; }
   if(a==="coachimport"){ openCoachImport(); return; }
   if(a==="pickfolder"){ (async()=>{ if(!hasFolderPicker()){ toast("Your browser can’t pick folders yet"); return; } try{ const h=await window.showDirectoryPicker({mode:"readwrite",id:"rrbackup"}); await idbHandle("put",h); STATE.settings.backupFolder=h.name||"folder"; pSet(); renderSettings(); toast("Backups will save to "+(h.name||"that folder")); }catch(e){} })(); return; }
   if(a==="clearfolder"){ (async()=>{ try{ await idbHandle("del"); }catch(e){} STATE.settings.backupFolder=null; pSet(); renderSettings(); toast("Folder cleared"); })(); return; }
@@ -3846,6 +4069,8 @@ view.addEventListener("change",e=>{
   if(tf&&STATE.current){ const tot=parseSmartTime(tf.value); if(tot!=null&&tf.value!==""){ const txt=fmtSmartTime(tot); tf.value=txt; const row=tf.closest(".setrow"); const c=STATE.current.conditioning[+row.dataset.ci]; if(c){ const s=c.sets[+row.dataset.cset]; if(s){ if(!s.vals) s.vals={}; s.vals.time=txt; pCur(); } } } return; }
   const pl=e.target.closest("[data-plan]");
   if(pl){ if(!STATE.settings.plan) STATE.settings.plan={}; const d=+pl.dataset.plan, slot=pl.dataset.slot||"pm"; if(!STATE.settings.plan[d]||typeof STATE.settings.plan[d]==="string") STATE.settings.plan[d]={}; if(pl.value) STATE.settings.plan[d][slot]=pl.value; else delete STATE.settings.plan[d][slot]; pSet(); return; }
+  const cd=e.target.closest("[data-coachday]");
+  if(cd){ const v=+cd.value; if(Number.isInteger(v)&&v>=0&&v<=6){ coachSt().checkinDay=v; pSet(); renderSettings(); } return; }
   const le=e.target.closest("[data-libequip]");
   if(le){ UI.libEquip=le.value; renderSettings(); return; }
   const ps=e.target.closest("[data-pc='side']");

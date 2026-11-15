@@ -228,8 +228,11 @@ async function parentMain(){
     const sw=Object.keys(a.swapHits); if(a.swaps) P("    after "+a.swaps+" simulated swaps: "+(sw.length?sw.map(k=>k+" "+pct(a.swapHits[k],a.swaps)+"% (e.g. "+a.swapEx[k]+")").join("; "):"no check fired"));
   });
   // COACHING.md §2–3 (user-approved 2026-10-19): weekly targets and balance. WARN only (answer 5).
-  const TARGETS={chest:[8,14],back:[10,18],shoulders:[8,16],biceps:[6,12],triceps:[6,12],quads:[10,16],hams:[8,14],glutes:[8,16],calves:[6,10],core:[10,16],erectors:[3,8]};
-  const RATIOS={"push:pull":[0.8,1.2],"quads:hams":[0.8,1.2]};
+  // v49: the targets are read from the app (VOLUME_TARGETS / BALANCE_TARGETS in index.html), the
+  // same copy the coach brief grades against — one source (mistake.md: two-formulas-diverge).
+  const appConst=n=>{ const mm=html.match(new RegExp("\\nconst "+n+"=(\\{.*\\});\\r?\\n")); if(!mm) throw new Error(n+" not found on one line in index.html"); return JSON.parse(mm[1]); };
+  const TARGETS=appConst("VOLUME_TARGETS"), BAL=appConst("BALANCE_TARGETS");
+  const RATIOS={}; for(const k in BAL) RATIOS[k]=BAL[k].range;
   P("\nWEEKLY VOLUME vs COACHING.md  (hard sets/week: primary = 1, secondary = 0.5; outside target = WARN, never fails the run)");
   const nWeeks=args.weeks*args.runs; let warns=0;
   const status=(v,t)=>!t?"":v<t[0]?"WARN low (target "+t[0]+"–"+t[1]+")":v>t[1]?"WARN high (target "+t[0]+"–"+t[1]+")":"ok ("+t[0]+"–"+t[1]+")";
@@ -237,7 +240,7 @@ async function parentMain(){
     const st=status(avg,TARGETS[m]); if(st.startsWith("WARN")) warns++;
     P("  "+m.padEnd(10)+avg.toFixed(1).padStart(5)+"   "+st.padEnd(28)+" (busiest weeks ~"+(s[Math.floor(s.length*0.9)]||0).toFixed(0)+", weeks with none: "+pct(nWeeks-arr.length,nWeeks)+"%)"); });
   const sum=ms=>ms.reduce((t,m)=>t+(weekly[m]||[]).reduce((x,y)=>x+y,0),0)/nWeeks;
-  const rv={"push:pull":sum(["chest","shoulders","triceps"])/Math.max(1,sum(["back","biceps"])),"quads:hams":sum(["quads"])/Math.max(1,sum(["hams"]))};
+  const rv={}; for(const k in BAL) rv[k]=sum(BAL[k].top)/Math.max(1,sum(BAL[k].bottom));
   for(const k in rv){ const st=status(+rv[k].toFixed(2),RATIOS[k]); if(st.startsWith("WARN")) warns++; P("  "+k.padEnd(10)+rv[k].toFixed(2).padStart(5)+"   "+st); }
   P("  volume/balance warnings: "+warns);
   P("\nOTHER");

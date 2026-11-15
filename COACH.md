@@ -1,29 +1,46 @@
-# Claude Coach — setup and use
+# Rack & Roll Training Coach — setup and use
 
-The app talks to Claude through copy and paste: no API key, no account link, nothing leaves the
-phone unless you share it.
+Your coach is Claude, in the Claude app. Rack & Roll is the coach's memory and calculator:
+it keeps the coach's notes and your training block, works out your numbers (trends, stalls,
+weekly sets against your targets), and sends them in every brief. Everything goes by share and
+paste: no API key, no account link, nothing leaves the phone unless you share it.
 
 ## One-time setup (optional, recommended)
 
 1. In the Claude app, create a Project named **Rack & Roll Coach**.
 2. Project instructions:
-   > I'll share coach briefs from my Rack & Roll app. Each brief explains my setup, recent
-   > training and the reply format the app can import. Follow the brief's instructions, and use
-   > COACHING.md as my coaching standard unless I say otherwise.
-3. Add `COACHING.md` (from this repo) to the Project's files.
+   > I'll share briefs from my Rack & Roll app. Each brief has your coaching rules, your notes
+   > from earlier chats, my numbers and the reply format the app can import. Follow the brief.
+3. Optional: add `COACHING.md` (from this repo) to the Project's files.
 
-Without the Project it still works: every brief carries its own instructions and data.
+Without the Project it still works: every brief carries its own rules, notes and data. Keep each
+check-in in the Project so its chats sit together; the app's notes carry what matters from one
+chat to the next.
 
-## Each time
+## The coach's routine
 
-1. **Export:** Setup → Claude Coach → **Export to Claude** (or, during a workout,
-   ••• → **Ask Claude about this workout**). The share sheet opens; pick Claude. If sharing
-   isn't available, the brief is copied: paste it into a Claude chat.
-2. **Ask:** e.g. "Review my last two weeks", "Build me a 45-minute Push day with more chest",
-   "Swap out anything that bothers a cranky shoulder", "Move a Push day to Wednesday".
-3. **Import:** copy Claude's whole reply → Setup → Claude Coach → **Import from Claude** →
-   paste → **Preview changes**. Every change is listed, and so is everything skipped and why.
-   Nothing happens until you tap **Apply**.
+| When | Where | What happens |
+|---|---|---|
+| Weekly check-in | Today shows **Weekly check-in** on your check-in day (Setup → Claude Coach; default Sunday). Or Setup → **Check in now**. | Sends your week. Claude reviews it, gives at most 3 changes and updates its notes. The card stays until you check in or tap **Not this week**. |
+| After a workout | Log shows **Debrief with your coach?** right after Finish. Any session: Log → View → **Debrief with coach**. | A short review of that session and targets for next time. |
+| During a workout | ••• → **Ask your coach about this workout** → Short on time / Something hurts / Equipment missing / Just a question. | The brief carries today's workout and your request; add the details in Claude. |
+| Anything else | Setup → **Export to Claude**. | The full brief, no fixed request. |
+
+Then: copy Claude's whole reply → Setup → **Import from Claude** (or ••• during a workout) →
+paste → **Preview changes**. Every change is listed, and so is everything skipped and why.
+Nothing happens until you tap **Apply**, and it's all or nothing.
+
+The weekly reminder and the debrief offer can be turned off: Setup → Features → Coach check-in.
+
+## What's in a brief
+
+- **Coaching rules** — how the coach works (short answers, the app's progression rule, no
+  coaching through pain, ask before big changes, use the app's numbers as given).
+- **Coach notes** and the **training block** — the coach's memory.
+- **Coach's numbers** — sessions logged (strength and cardio apart, against your plan), weekly
+  sets per muscle and balance against your targets (COACHING.md), each lift's trend over 8 weeks
+  (UP / FLAT / STALLED / DOWN; lighter recovery days left out), new bests, effort, bodyweight.
+- Your setup, plan, equipment, recovery, recent sessions and the exercises you can do.
 
 ## What Claude can change
 
@@ -36,8 +53,13 @@ Without the Project it still works: every brief carries its own instructions and
 | `setting` | Default session length, goal, bike and SkiErg work/rest only. |
 | `plan` | Set a day's morning and/or afternoon focus in the weekly planner. |
 | `custom_exercise` / `remove_custom` | Add (or remove) an exercise the app doesn't have. Custom exercises can be used in Claude's workouts and added by hand; the app never picks them automatically. A removed one disappears from the library, pins, preferences and saved workouts, but your logged sessions keep it. |
+| `note` / `note_remove` | Add a coach note (goal, decision or watch, with an optional review date) or remove one. Up to 40 notes; you can also remove them in Setup. |
+| `block` / `end_block` | Start (or replace) a 2–16 week training block with a goal, targets and a deload week, or end it. Today shows the week. The app does not lighten deload-week sessions by itself: the coach tells you what to change. |
 
 The app checks every exercise id against its library and your switched-on gear, every value
-against its allowed range, and ignores anything else. Applying is all or nothing: if any
-change fails, none are kept. Only one workout can be loaded per reply (any others are saved
-to My Workouts), and a workout that already has logged sets or cardio is never replaced.
+against its allowed range, and ignores anything else. Only one workout can be loaded per reply
+(any others are saved to My Workouts), and a workout that already has logged sets or cardio is
+never replaced.
+
+Coach notes, the block and your check-in day are part of your backup. Restoring an older backup
+never brings back a note you removed or a block you ended.
