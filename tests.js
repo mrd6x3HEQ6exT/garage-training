@@ -5,6 +5,18 @@
 const fs=require("fs");
 const html=fs.readFileSync(__dirname+"/index.html","utf8"); global.__html=html;
 global.__sw=fs.readFileSync(__dirname+"/sw.js","utf8"); global.__vm=require("vm"); // service-worker tests
+// Run log: one line per run in runs.log next to this file (last 200 runs kept, not in git): result,
+// time and the slowest checks (a check's time = the work since the previous check).
+// (process.hrtime and the saved Date: the suite fakes Date.now to move days forward)
+const __RealDate=Date, __ms=()=>Number(process.hrtime.bigint()/1000000n);
+global.__runStart=__ms(); global.__lastMark=global.__runStart; global.__checkMs=[];
+global.__markCheck=n=>{const t=__ms(); global.__checkMs.push([n,t-global.__lastMark]); global.__lastMark=t;};
+global.__writeRunLog=(pass,fail)=>{ const p=__dirname+"/runs.log", d=new __RealDate(), z=x=>String(x).padStart(2,"0");
+  const ts=`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`;
+  const slow=[...global.__checkMs].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([n,ms])=>`${n} ${(ms/1000).toFixed(1)}s`).join("; ");
+  const line=`${ts} | full: tests.js | ${pass+fail} tests | ${pass} passed, ${fail} failed | ${((__ms()-global.__runStart)/1000).toFixed(1)} s | slowest: ${slow}`;
+  let old=[]; try{ old=fs.readFileSync(p,"utf8").split("\n").filter(Boolean); }catch(e){}
+  fs.writeFileSync(p,[...old,line].slice(-200).join("\n")+"\n"); };
 // `i` flag: silences CodeQL js/bad-tag-filter. This is a local build tool extracting the
 // app's own <script> block for testing, not a sanitizer on untrusted input — but the `i`
 // flag is free (index.html only uses lowercase tags) and removes the false positive.
@@ -20,7 +32,7 @@ global.localStorage=LS;global.indexedDB={open:()=>({})};global.prompt=()=>"x";gl
 Object.defineProperty(globalThis,'navigator',{value:{vibrate:()=>{},serviceWorker:{register:()=>({addEventListener:()=>{}}),addEventListener:()=>{}}},configurable:true});
 
 async function __suite(){ const ob=id=>EXERCISES.find(e=>e.id===id);
-let pass=0,fail=0; const T=(n,ok,x)=>{ if(ok){pass++;} else {fail++; console.log("FAIL  "+n+(x!==undefined?"  → "+x:""));} };
+let pass=0,fail=0; const T=(n,ok,x)=>{ global.__markCheck(n); if(ok){pass++;} else {fail++; console.log("FAIL  "+n+(x!==undefined?"  → "+x:""));} };
 await boot();
 // math
 T("e1RM single exact", est1RM(200,1)===200);
@@ -858,6 +870,7 @@ await (async()=>{
 STATE.settings.goal="general";
 ["today","log","prog","gear","set"].forEach(t=>{STATE.tab=t;try{render();}catch(e){T("tab "+t,false,e.message);}});
 console.log("\n"+pass+" passed · "+fail+" failed"+(fail?"  ← DO NOT SHIP":"  — clear to ship"));
+global.__writeRunLog(pass,fail);
 process.exit(fail?1:0);
 }
 const combined=m.replace("\nboot();","\n//boot")+"\n("+__suite.toString()+")();";
