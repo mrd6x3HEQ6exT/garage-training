@@ -1145,8 +1145,6 @@ async function boot(){
   if(STATE.settings.autoBackup==null) STATE.settings.autoBackup="off";
   if(!STATE.settings.rdOverride) STATE.settings.rdOverride={};
   { const ro=STATE.settings.restOverrides||{}; const gk=Object.keys(ro).filter(k=>k.startsWith("g_")); if(gk.length>40){ gk.slice(0,gk.length-40).forEach(k=>delete ro[k]); pSet(); } }
-  if(STATE.settings.hrMax==null) STATE.settings.hrMax=180;
-  if(STATE.settings.hrRest==null) STATE.settings.hrRest=60;
   // planner: migrate single-focus days to {am,pm}
   if(STATE.settings.plan){ let mig=false; Object.keys(STATE.settings.plan).forEach(k=>{ const v=STATE.settings.plan[k]; if(typeof v==="string"){ STATE.settings.plan[k]=v?{pm:v}:{}; mig=true; } }); if(mig) pSet(); }
   if(Array.isArray(STATE.equipment)&&!STATE.equipment.some(g=>(g.caps||[]).includes("hangbar"))){ const hadPull=STATE.equipment.some(g=>(g.caps||[]).includes("pullupbar")&&g.on); STATE.equipment.push({id:"hangbar",cat:"Rack & bench",name:"Hanging bar (in rack)",note:"hanging core \u2014 blocks the bench",caps:["hangbar"],on:hadPull}); pEq(); }
@@ -2289,8 +2287,8 @@ function suggestStart(e,lo,hi){
       (x.sets||[]).forEach(s=>{ const r=parseFloat(s.reps); if(s.done&&!s.drop&&r>=1&&r<=20) e1=Math.max(e1,est1RM(s.w,r)); }); }
     if(!(e1>0)) return;
     // Among the most similar lifts, start from the LIGHTEST estimate: similar lifts can
-    // differ a lot (a push press uses leg drive — checked against the user's log, taking
-    // the first match suggested 145 lb for a 70 lb strict press).
+    // differ a lot (a push press uses leg drive, so
+    // the first match can suggest far too much for a strict press).
     const score=(c.pattern===e.pattern?2:0)+(cc===cls?2:0);
     if(!best||score>best.score||(score===best.score&&e1*ratio<best.e1)) best={score,c,e1:e1*ratio}; });
   if(!best) return null;
@@ -4050,7 +4048,7 @@ function cardioKey(c){ let d=String(c.base||c.id||""); if(!d) return null; const
 function cardioNumbers(real,now,isC){ let t=""; real=real.filter(w=>w.date<=now);
   const c28=real.filter(w=>w.date>now-28*DAY_MS&&isC(w)); const hard=c28.filter(w=>w.hardDay||w.metcon).length;
   // minutes: the time logged in the blocks or the app's timer, whichever is longer (the timer reads
-  // 8 s for a session logged afterwards — real backup, Oct 13); the planned length if neither reaches a minute
+  // a few seconds for a session logged afterwards); the planned length if neither reaches a minute
   const loggedSec=w=>arrOf(w.conditioning).reduce((a,c)=>a+(c?arrOf(c.sets).reduce((b,s)=>{ const v=s&&s.done&&s.vals&&typeof s.vals==="object"?parseSmartTime(s.vals.time):null; return b+(v||0); },0):0),0);
   const mins=c28.reduce((a,w)=>{ const sec=Math.max(loggedSec(w),w.actualSec>0?w.actualSec:0); return a+(sec>=60?sec/60:(+w.duration||0)); },0);
   const fin=real.filter(w=>w.date>now-28*DAY_MS&&!isC(w)&&arrOf(w.conditioning).some(c=>c&&arrOf(c.sets).some(s=>s&&s.done))).length;

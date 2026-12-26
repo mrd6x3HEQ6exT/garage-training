@@ -38,6 +38,10 @@ Object.defineProperty(globalThis,'navigator',{value:{vibrate:()=>{},serviceWorke
 async function __suite(){ const ob=id=>EXERCISES.find(e=>e.id===id);
 let pass=0,fail=0; const T=(n,ok,x)=>{ global.__markCheck(n); if(ok){pass++;} else {fail++; console.log("FAIL  "+n+(x!==undefined?"  → "+x:""));} };
 await boot();
+{ // v53: a first start keeps the example heart-rate numbers out of its data, so importing it never replaces yours
+  const fresh=backupJSON(); STATE.settings.hrMax=200; STATE.settings.hrRest=50; importData(fresh);
+  T("v53: data from a new phone leaves your heart-rate numbers alone", STATE.settings.hrMax===200&&STATE.settings.hrRest===50, STATE.settings.hrMax+" / "+STATE.settings.hrRest);
+  delete STATE.settings.hrMax; delete STATE.settings.hrRest; }
 // math
 T("e1RM single exact", est1RM(200,1)===200);
 T("e1RM Epley", Math.round(est1RM(225,5))===263);
@@ -407,11 +411,12 @@ T("regression: render errors", rerr===0, rerr);
   T("ban reset: seed ships no bans", Array.isArray(SEED_DATA.settings.blocked)&&SEED_DATA.settings.blocked.length===0); }
 // --- v53: the repo is public, so the built-in data holds nobody's workouts or heart rate ---
 { T("v53: the built-in data ships no workouts", Array.isArray(SEED_DATA.workouts)&&SEED_DATA.workouts.length===0, (SEED_DATA.workouts||[]).length);
+  T("v53: the built-in data ships no heart-rate numbers", !/"hr(Max|Rest)"/.test(JSON.stringify(SEED_DATA)));
   T("v53: the heart-rate defaults are round example numbers", NUM_SETTINGS.hrMax[2]%10===0&&NUM_SETTINGS.hrRest[2]%10===0);
   const typed=k=>[...__html.matchAll(new RegExp("\\b"+k+"(?:\\|\\||=)(\\d+)","g"))].map(x=>+x[1]), mx=typed("hrMax"), rs=typed("hrRest");
-  T("v53: every copy of a heart-rate default is the same", mx.length>=4&&rs.length>=4&&mx.every(v=>v===NUM_SETTINGS.hrMax[2])&&rs.every(v=>v===NUM_SETTINGS.hrRest[2]), mx.length+" and "+rs.length+" copies");
+  T("v53: every copy of a heart-rate default is the same", mx.length>=3&&rs.length>=3&&mx.every(v=>v===NUM_SETTINGS.hrMax[2])&&rs.every(v=>v===NUM_SETTINGS.hrRest[2]), mx.length+" and "+rs.length+" copies");
   const a=STATE.settings.hrMax, b=STATE.settings.hrRest; STATE.settings.hrMax=null; STATE.settings.hrRest=null;
-  T("v53: heart-rate zones still work before you enter your numbers", hrMax()===NUM_SETTINGS.hrMax[2]&&hrRest()===NUM_SETTINGS.hrRest[2]&&hrMax()>hrRest());
+  T("v53: heart-rate zones still work before you enter your numbers", hrMax()===NUM_SETTINGS.hrMax[2]&&hrRest()===NUM_SETTINGS.hrRest[2]&&hrZone(5)[1]===hrMax()&&hrZone(1)[0]>hrRest(), hrZone(1)+" / "+hrZone(5));
   STATE.settings.hrMax=a; STATE.settings.hrRest=b; }
 // --- v41 same-focus rotation (reads real recentSameFocusIds / recW flags) ---
 { const savedW=STATE.workouts, savedR=STATE.settings.recWeights;
@@ -483,7 +488,7 @@ T("regression: render errors", rerr===0, rerr);
   T("v46: prefs cleanup — drops hip thrust (+), maps pallof/russian, clears stale", migratePrefsV46(s)===true&&JSON.stringify(Object.keys(s.recWeights).sort())===JSON.stringify(["bb_bench","decline_russian","kickback","pallof_kneel"]), JSON.stringify(s.recWeights));
   s.recWeights.hip_thrust=1; T("v46: prefs cleanup runs once (a later (+) on hip thrust sticks)", migratePrefsV46(s)===false&&s.recWeights.hip_thrust===1); }
 // --- v45: presses, planner migration, Lower quads at 45, swaps follow the rules ---
-{ // the user's in-progress Push session (2026-10-19): Smith incline, push press, close-grip bench, then 2 triceps moves
+{ // a Push session with too many presses: Smith incline, push press, close-grip bench, then 2 triceps moves
   const real=["bb_incl","db_ohp","cgbp","pushdown","lat_raise","cable_oh_ext"].map(ob);
   T("v45: close-grip bench is triceps + barbell press + bench variant", ["triceps","barbell_press","bench_variant"].every(j=>jobsOf("cgbp").includes(j)), jobsOf("cgbp").join(","));
   T("v45: the user's session breaks the press rules (fixture proves the checks)", pressRun(real)>=3&&!jobsOK(real.slice(0,1),ob("cgbp")));
@@ -771,7 +776,7 @@ await (async()=>{
   // reachability is checked at 45 min (the user's session length): there the pattern limit
   // is 2 and these moves were shut out; at 60 min the limit is 3 and they already fit.
   let seen={}; let worst={tri:0,press:0,run:0};
-  for(const dur of [30,45,60]) seq("push",dur,40).forEach(w=>{ const d=defsOf(w); if(dur===45) d.forEach(e=>seen[e.id]=1);
+  for(const dur of [30,45,60]) seq("push",dur,dur===45?120:40).forEach(w=>{ const d=defsOf(w); if(dur===45) d.forEach(e=>seen[e.id]=1);
     worst.tri=Math.max(worst.tri,d.filter(e=>jobsOf(e.id).includes("triceps")).length);
     worst.press=Math.max(worst.press,d.filter(isPress).length);
     const order=[]; w.groups.forEach(g=>g.items.forEach(id=>order.push(ob(id)))); worst.run=Math.max(worst.run,pressRun(order.filter(Boolean))); });
@@ -1258,9 +1263,9 @@ await (async()=>{
   STATE.workouts=[Object.assign({},c,{date:Date.now()-864e5,actualSec:1900})]; STATE.current=null;
   const nums=coachNumbers(Date.now());
   T("v51: numbers count the cardio session (hard, minutes)", /Cardio sessions, last 4 weeks: 1 \(1 hard: intervals or metcon, 0 steady\), about 32 min/.test(nums), (nums.match(/Cardio sessions[^\n]*/)||[""])[0]);
-  { const w8={id:"t8",date:Date.now()-2*864e5,focus:"ski",focusName:"SkiErg",duration:45,actualSec:8,cardio:true,exercises:[],groups:[],conditioning:[{id:"cc_a",base:"ski_ss",custom:true,name:"Warm-up",fields:[{k:"time",l:"Time"}],sets:[{done:true,vals:{time:"17:06"}}]}]};
+  { const w8={id:"t8",date:Date.now()-2*864e5,focus:"ski",focusName:"SkiErg",duration:45,actualSec:5,cardio:true,exercises:[],groups:[],conditioning:[{id:"cc_a",base:"ski_ss",custom:true,name:"Warm-up",fields:[{k:"time",l:"Time"}],sets:[{done:true,vals:{time:"17:00"}}]}]};
     const sw8=STATE.workouts; STATE.workouts=[w8]; const n8=coachNumbers(Date.now()); STATE.workouts=[Object.assign({},w8,{conditioning:[]})]; const n0=coachNumbers(Date.now()); STATE.workouts=sw8;
-    T("v51: cardio minutes use the logged time when the timer is shorter (real backup: 8 s timer, 17:06 logged)", /1 \(0 hard: intervals or metcon, 1 steady\), about 17 min/.test(n8)&&/about 45 min/.test(n0), (n8.match(/Cardio sessions[^\n]*/)||[""])[0]+" || "+(n0.match(/Cardio sessions[^\n]*/)||[""])[0]); }
+    T("v51: cardio minutes use the logged time when the timer is shorter (5 s timer, 17:00 logged)", /1 \(0 hard: intervals or metcon, 1 steady\), about 17 min/.test(n8)&&/about 45 min/.test(n0), (n8.match(/Cardio sessions[^\n]*/)||[""])[0]+" || "+(n0.match(/Cardio sessions[^\n]*/)||[""])[0]); }
   T("v51: numbers total each drill's logged results", nums.includes("  Echo Bike intervals — Intervals [bike_int]: 1 session · ")&&/\[bike_int\]: 1 session · \w+ \d+ 10 rows done, time 6:40, cals 105\n/.test(nums)&&/  Echo Bike steady — Warm-up \[bike_ss\]: 1 session · \w+ \d+ 1 row done, time 5:00\n/.test(nums), (nums.match(/\[bike_[^\n]*/g)||[]).join(" | "));
   // validation
   STATE.settings.blocked=["kb_snatch"]; const ebike=STATE.equipment.find(e=>(e.caps||[]).includes("echobike")); ebike.on=false;
