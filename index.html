@@ -482,22 +482,22 @@ const LS=(()=>{ try{ const k="__rr_probe"; window.localStorage.setItem(k,"1"); w
 const BUILD="v52";
 function lsGet(k){ if(!LS) return null; try{ const v=LS.getItem(k); return v!=null?JSON.parse(v):null; }catch(e){ return null; } }
 // v52: false = not saved (storage full or blocked). It used to fail silently. One warning at a time.
-let _fullWarned=0;
-function lsSet(k,v){ if(!LS) return true; try{ LS.setItem(k,JSON.stringify(v)); return true; }catch(e){ if(k!=="gym_plan"&&Date.now()-_fullWarned>60000){ _fullWarned=Date.now(); setTimeout(()=>{ try{ toast("Storage is full: changes are NOT being saved. Back up in Setup now",8000); }catch(x){} },0); } return false; } }
+let _fullWarned=0, SIM_ON=false; // SIM_ON: the coach import is being worked out on a copy (see coachPlan); nothing is saved
+function lsSet(k,v){ if(!LS||SIM_ON) return true; try{ LS.setItem(k,JSON.stringify(v)); return true; }catch(e){ if(k!=="gym_plan"&&Date.now()-_fullWarned>60000){ _fullWarned=Date.now(); setTimeout(()=>{ try{ toast("Storage is full: changes are NOT being saved. Back up in Setup now",8000); }catch(x){} },0); } return false; } }
 async function loadKey(k){
   const local=lsGet(k); if(local!=null) return local;          // device-local first — reliable across reloads
   if(hasStore){ try{ const r=await window.storage.get(k); if(r&&r.value!=null){ const val=JSON.parse(r.value); lsSet(k,val); return val; } }catch(e){} } // backfill from account storage
   return (k in MEM)?MEM[k]:null;
 }
-async function saveKey(k,v){ MEM[k]=v; lsSet(k,v); if(hasStore){ try{ await window.storage.set(k,JSON.stringify(v)); }catch(e){} } }
+async function saveKey(k,v){ if(SIM_ON) return; MEM[k]=v; lsSet(k,v); if(hasStore){ try{ await window.storage.set(k,JSON.stringify(v)); }catch(e){} } }
 // v52 (queue, found by the v51 QA): a damaged or hand-edited backup could hold sessions whose
 // exercises / conditioning / sets / groups aren't lists; recent ones then broke Today, Log,
 // recovery and the coach brief. Every session is cleaned on the way in (boot and import): those
 // fields become lists, entries that aren't objects are dropped, valid sessions are unchanged.
 function normSession(w){ if(!w||typeof w!=="object"||Array.isArray(w)) return null;
   const L=x=>Array.isArray(x)?x.filter(y=>y&&typeof y==="object"&&!Array.isArray(y)):[];
-  w.exercises=L(w.exercises); w.exercises.forEach(e=>{ e.sets=L(e.sets); });
-  w.conditioning=L(w.conditioning); w.conditioning.forEach(c=>{ c.sets=L(c.sets); if(c.fields!=null&&!Array.isArray(c.fields)) c.fields=[];
+  w.exercises=L(w.exercises); w.exercises.forEach(e=>{ e.sets=L(e.sets); if(e.muscles!=null&&!Array.isArray(e.muscles)) e.muscles=[]; });
+  w.conditioning=L(w.conditioning); w.conditioning.forEach(c=>{ c.sets=L(c.sets); if(c.fields!=null) c.fields=L(c.fields); if(c.muscles!=null&&!Array.isArray(c.muscles)) c.muscles=[];
     c.sets.forEach(s=>{ if(s.vals!=null&&(typeof s.vals!=="object"||Array.isArray(s.vals))) s.vals={}; }); });
   w.groups=Array.isArray(w.groups)?w.groups.filter(g=>g&&typeof g==="object"&&Array.isArray(g.items)):[];
   return w; }
@@ -510,7 +510,7 @@ function cleanNumSettings(s){ let ch=false; Object.keys(NUM_SETTINGS).forEach(k=
 function notDeleted(ws){ const g=STATE.settings.goneWorkouts; return Array.isArray(g)&&g.length?ws.filter(w=>!g.includes(w.id)):ws; }
 function mergeWorkouts(a,b){
   const map=new Map();
-  [...(Array.isArray(a)?a:[]),...(Array.isArray(b)?b:[])].map(normSession).forEach(w=>{ if(!w) return; const key=w.id||(w.date+"_"+w.focus); const ex=map.get(key); if(!ex||(w.date||0)>(ex.date||0)) map.set(key,w); });
+  [...(Array.isArray(a)?a:[]),...(Array.isArray(b)?b:[])].map(normSession).forEach(w=>{ if(!w) return; const key=w.id||(w.date+"_"+w.focus); const ex=map.get(key); const ed=x=>Math.min(+x.edited||0,Date.now()); if(!ex||ed(w)>ed(ex)||(ed(w)===ed(ex)&&(w.date||0)>(ex.date||0))) map.set(key,w); }); // v52: the copy you corrected last wins
   return [...map.values()].sort((x,y)=>(y.date||0)-(x.date||0));
 }
 
@@ -1030,7 +1030,7 @@ function groupRestSec(g,w){ const mem=g.items.map(id=>(w.exercises||[]).find(e=>
 function reconcileMode(){ if(STATE.settings._modeSynced) return; const G=GOALS[STATE.settings.goal]; let m=null;
   if(G&&G.circuit&&STATE.settings.mode!=="circuit") m="circuit";
   else if(G&&G.straight&&STATE.settings.mode!=="strength") m="strength";
-  if(m){ STATE.settings.mode=m; setTimeout(()=>toast("Style set to "+(m==="circuit"?"Circuits":"Straight sets")+" to match your goal"),1200); }
+  if(m){ STATE.settings.mode=m; if(!SIM_ON) setTimeout(()=>toast("Style set to "+(m==="circuit"?"Circuits":"Straight sets")+" to match your goal"),1200); }
   STATE.settings._modeSynced=1; pSet(); }
 function hrMax(){ return +(STATE.settings.hrMax||144); }
 function hrRest(){ return +(STATE.settings.hrRest||43); }
@@ -1084,7 +1084,7 @@ let STATE={
   workouts:[], current:null, tab:"today",
 };
 const UI={hardDay:null,cardioB:{open:false,machine:null,movement:null,mode:null,p:{}},openSwap:new Set(),openPlates:new Set(),openWarmup:new Set(),openCondSwap:new Set(),moreOpen:new Set(),openSections:new Set(),libOpenCats:new Set(),libView:false,plateW:{},plateBar:{},plateMode:{},plateSide:{},plateAdd:{},addExOpen:false,addExQuery:"",libQuery:"",libEquip:"All",libShowAll:false,progEx:null,progPeriod:"month",exHistPeriod:"month",moveGroupOpen:null,
-  plan:null,planAll:false,seen:null,pickOpen:false,openDone:new Set(),openRounds:new Set(),circSel:{}};
+  plan:null,planAll:false,seen:null,pickOpen:false,openDone:new Set(),folded:new Set(),shown:null,openRounds:new Set(),circSel:{}};
 
 const SEED_DATA={"v":2,"equipment":[{"id":"db","cat":"Free weights","name":"Adjustable dumbbells (pair)","note":"5–60 lb","caps":["dumbbells"],"on":true,"loads":[5,10,15,20,25,30,35,40,45,55,60]},{"id":"bar","cat":"Free weights","name":"Barbell + plates","note":"45 lb bar · 6×45 4×10 2×25 4×5 2×2.5","caps":["barbell","plates"],"on":true,"bar":45,"plateInv":{"5":4,"10":4,"25":2,"45":6,"2.5":2}},{"id":"trap","cat":"Free weights","name":"Bells of Steel open trap bar","note":"59\" · ~45 lb","caps":["trapbar"],"on":true,"bar":45},{"id":"lm","cat":"Free weights","name":"Landmine + 35 lb landmine bar","note":"rack attachment","caps":["landmine"],"on":true,"bar":35},{"id":"ez","cat":"Free weights","name":"REP multi-grip curl bar","note":"EZ curl · ~25 lb","caps":["ezbar"],"on":true,"bar":25},{"id":"kb","cat":"Free weights","name":"Adjustable kettlebell 8–24 kg","note":"18–53 lb","caps":["kettlebell"],"on":true,"loads":[18,22,26,31,35,40,44,49,53]},{"id":"rack","cat":"Rack & bench","name":"REP PR-5000 squat rack","note":"80\" 6-post · J-cups","caps":["rack"],"on":true},{"id":"bench","cat":"Rack & bench","name":"REP BlackWing adjustable bench","note":"flat / incline + leg roller","caps":["bench"],"on":true},{"id":"pull","cat":"Rack & bench","name":"REP globe side-mount pull-up bar","note":"outside the rack","caps":["pullupbar"],"on":true},{"id":"hangbar","cat":"Rack & bench","name":"Hanging bar (in rack)","note":"hanging core","caps":["hangbar"],"on":true},{"id":"dip","cat":"Rack & bench","name":"REP dip station","note":"rack-mounted","caps":["dipstation"],"on":true},{"id":"cable","cat":"Cable","name":"Selectorized lat pulldown & low row","note":"200 lb stack · high + low pulley","caps":["cable_high","cable_low"],"on":true},{"id":"atlas","cat":"Cable","name":"REP × Kleva Atlas multi-grip cable","note":"+ landmine attachment","caps":["cable_high","cable_low"],"on":true},{"id":"cuff","cat":"Cable","name":"REP ankle cuffs","note":"kickbacks / abductions","caps":["ankle_cuffs"],"on":true},{"id":"bike","cat":"Conditioning","name":"Rogue Echo Bike","note":"","caps":["echobike"],"on":true},{"id":"ski","cat":"Conditioning","name":"SkiErg","note":"","caps":["skierg"],"on":true},{"id":"sled","cat":"Conditioning","name":"Torque Tank M1 push sled","note":"","caps":["sled"],"on":true},{"id":"rope","cat":"Conditioning","name":"Hyperwear weighted battle rope","note":"20 ft / 15 lb","caps":["battlerope"],"on":true},{"id":"ghr","cat":"Accessories","name":"REP glute-ham roller + leg rollers","note":"nordic / GHR","caps":["ghr"],"on":true},{"id":"vest","cat":"Accessories","name":"MiR weighted vest","note":"30 lb · 3 lb intervals","caps":["vest"],"on":true,"loads":[3,6,9,12,15,18,21,24,27,30]},{"id":"hip","cat":"Accessories","name":"Hip bands (light/med/hard)","note":"glute work","caps":["hipbands"],"on":true},{"id":"band","cat":"Accessories","name":"REP resistance bands","note":"X-light → heavy","caps":["resistancebands"],"on":true},{"id":"wedge","cat":"Accessories","name":"Power Press squat wedge block","note":"heel elevation","caps":["wedge"],"on":true}],"settings":{"daysPerWeek":5,"duration":45,"mode":"strength","experience":"intermediate","units":"lb","blocked":[],"pinned":[],"restOverrides":{},"keepAwake":true,"_focus":null},"workouts":[
 {"id":"w1782951606850","date":1782955590494,"focus":"push","focusName":"Push","duration":45,"mode":"strength","exercises":[{"id":"bb_bench","name":"Barbell bench press","role":"compound","muscles":["chest","triceps","shoulders"],"scheme":"4 × 6–8","metric":"reps","rest":"2:00","restSec":120,"cue":"Shoulder blades pinned, bar to mid-chest.","tech":null,"dropPct":null,"unilateral":false,"barbell":true,"landmine":false,"rpe":9,"sets":[{"w":"175","reps":"6","done":true},{"w":"175","reps":"6","done":true},{"w":"175","reps":"6","done":true},{"w":"175","reps":"6","done":true}]},{"id":"bb_ohp","name":"Barbell overhead press","role":"compound","muscles":["shoulders","triceps"],"scheme":"4 × 6–8","metric":"reps","rest":"1:30","restSec":90,"cue":"Squeeze glutes, bar travels past the chin.","tech":null,"dropPct":null,"unilateral":false,"barbell":true,"landmine":false,"rpe":7,"sets":[{"w":"65","reps":"8","done":true},{"w":"70","reps":"8","done":true},{"w":"70","reps":"8","done":true},{"w":"70","reps":"8","done":true}]},{"id":"lat_raise","name":"Dumbbell lateral raise","role":"isolation","muscles":["shoulders"],"scheme":"3 × 12–15","metric":"reps","rest":"1:00","restSec":60,"cue":"Lead with elbows, soft at the top.","tech":"Drop set on the final set — strip ~30% and go to failure.","dropPct":0.3,"unilateral":false,"barbell":false,"landmine":false,"rpe":6,"sets":[{"w":"8","reps":"10","done":true},{"w":"8","reps":"10","done":true},{"w":"8","reps":"10","done":true},{"w":5,"reps":"","done":false,"drop":true}]},{"id":"dips","name":"Chest dips","role":"compound","muscles":["chest","triceps","shoulders"],"scheme":"4 × 6–8","metric":"reps","rest":"2:00","restSec":120,"cue":"Lean forward for chest emphasis.","tech":null,"dropPct":null,"unilateral":false,"barbell":false,"landmine":false,"rpe":6,"sets":[{"w":"","reps":"7","done":true},{"w":"","reps":"7","done":true},{"w":"","reps":"7","done":true},{"w":"","reps":"7","done":true}]},{"id":"face_pull","name":"Cable face pull","role":"accessory","muscles":["shoulders","back"],"scheme":"3 × 10–12","metric":"reps","rest":"1:15","restSec":75,"cue":"Pull to forehead, thumbs back.","tech":null,"dropPct":null,"unilateral":false,"barbell":false,"landmine":false,"rpe":6,"sets":[{"w":"60","reps":"10","done":true},{"w":"60","reps":"10","done":true},{"w":"60","reps":"10","done":true}]},{"id":"lm_twist","name":"Landmine rotation","role":"core","muscles":["core","shoulders"],"scheme":"3 × 12–20","metric":"reps","rest":"0:45","restSec":45,"cue":"Pivot the feet, control the arc.","tech":null,"dropPct":null,"unilateral":false,"barbell":false,"landmine":true,"rpe":7,"sets":[{"w":"45","reps":"5","done":true},{"w":"35","reps":"6","done":true},{"w":"15","reps":"15","done":true},{"w":"15","reps":"15","done":false}]}],"conditioning":[{"id":"kb_metcon","name":"Kettlebell swing finisher","proto":"8 min EMOM — 15 swings","muscles":["cond","glutes"],"weighted":true,"loadCap":"kettlebell","fields":[{"k":"reps","l":"Reps"}],"sets":[{"w":"","vals":{"reps":""},"done":false}]}],"groups":[{"type":"straight","items":["bb_bench"]},{"type":"straight","items":["bb_ohp"]},{"type":"straight","items":["dips"]},{"type":"superset","items":["lat_raise","face_pull"]},{"type":"straight","items":["lm_twist"]}],"note":"","startedAt":1782952031156,"actualSec":3559},
@@ -1167,7 +1167,8 @@ async function boot(){
   if(!STATE.settings.plan) STATE.settings.plan={};
   if(!STATE.settings.exNotes) STATE.settings.exNotes={};
   try{ const bw=await loadKey("gym_bw"); STATE.bw=Array.isArray(bw)?bw:[]; }catch(e){ STATE.bw=[]; }
-  try{ const q=new URLSearchParams((window.location&&window.location.search)||""); const qf=q.get("focus"); if(qf&&Object.prototype.hasOwnProperty.call(FOCI,qf)){ pickToday("_focus",qf); STATE.tab="today"; UI.fromShortcut=true; } }catch(e){}
+  try{ const q=new URLSearchParams((window.location&&window.location.search)||""); const qf=q.get("focus"); if(qf&&Object.prototype.hasOwnProperty.call(FOCI,qf)){ pickToday("_focus",qf); STATE.tab="today"; UI.fromShortcut=true; }
+    if(qf&&window.history&&history.replaceState) history.replaceState(null,"",window.location.pathname); /* a reload doesn't pick it again */ }catch(e){}
   // workouts: merge device-local + account storage so a session logged on another device shows up
   let woAcct=[]; if(hasStore){ try{ const r=await window.storage.get("gym_workouts"); if(r&&r.value) woAcct=JSON.parse(r.value); }catch(e){} }
   const merged=notDeleted(mergeWorkouts(wo||[],woAcct));
@@ -1182,6 +1183,7 @@ async function boot(){
     }
   }
   if(cur) STATE.current=normSession(cur); // v52: same cleaning as the log
+  dropStaleCurrent(); // a plan from another day that was never touched: today gets its own
   const tab=await loadKey("gym_tab"); if(tab&&!UI.fromShortcut&&["today","log","prog","gear","set"].includes(tab)) STATE.tab=tab; // v52: a home-screen shortcut opens Train, not the last tab
   mergeCustomExercises();
   reconcileMode();
@@ -1410,6 +1412,8 @@ function platesSingle(total){
   const out=[]; for(const s of PLATE_SIZES){ while(rem>=s-1e-9&&per[s]>0){ out.push(s); rem=Math.round((rem-s)*4)/4; per[s]--; } }
   return {plates:out,remainder:rem,total:out.reduce((a,b)=>a+b,0)};
 }
+// "13 × 40s hard / 80s easy": the easy part is the rest
+function condRestSec(c){ const m=/\/\s*(\d+(?:\.\d+)?)\s*(s|sec|min|m)\b/i.exec(String(c&&c.proto||"")); if(!m) return 60; const v=+m[1]*(/^m/i.test(m[2])?60:1); return v>=5&&v<=600?Math.round(v):60; }
 function condRounds(proto){ if(!proto) return 1; const s=String(proto);
   let m=s.match(/(\d+)\s*(?:×|x|rounds|rd|sets|intervals|laps|trips|lengths)/i); /* v51: sled "8 lengths" = 8 rows to log (was 1) */ if(m){ const n=+m[1]; if(n>=2&&n<=30) return n; }
   m=s.match(/(\d+)\s*min\s*EMOM/i); if(m){ const n=+m[1]; if(n>=2&&n<=30) return n; }
@@ -1553,7 +1557,7 @@ function pickToday(k,v){ STATE.settings[k]=v; STATE.settings[k+"Day"]=dayStart(D
 function planFor(now){ if(!feat("planner")) return {}; let v=(STATE.settings.plan||{})[new Date(now).getDay()]; if(typeof v==="string") v={pm:v}; return v&&typeof v==="object"?v:{}; }
 const isLiftFocus=k=>!!FOCI[k]&&!FOCI[k].cardio;
 function planLiftFoci(){ const out=new Set(); if(!feat("planner")) return out; const p=STATE.settings.plan||{}; Object.keys(p).forEach(d=>{ const v=typeof p[d]==="string"?{pm:p[d]}:(p[d]||{}); [v.am,v.pm].forEach(k=>{ if(isLiftFocus(k)&&k!=="custom") out.add(k); }); }); return out; }
-function doneToday(focus,now){ return STATE.workouts.some(w=>w&&!w.ref&&w.focus===focus&&w.date>=dayStart(now)); }
+function doneToday(focus,now){ return STATE.workouts.some(w=>w&&!w.ref&&w.focus===focus&&(w.startedAt||w.date)>=dayStart(now)); }
 // today's planned focus still to do: the morning slot before noon, the evening slot after
 function plannedFocus(now){ const p=planFor(now); return (new Date(now).getHours()<12?[p.am,p.pm]:[p.pm,p.am]).filter(k=>k&&FOCI[k]).find(k=>!doneToday(k,now))||null; }
 function selectedFocus(){ const t=pickedToday("_focus"); return (t&&FOCI[t])?t:(plannedFocus(Date.now())||recommendFocus()); }
@@ -1695,8 +1699,8 @@ function warmupRamp(ex){
 }
 function focusRecency(){ const out={}; for(const w of STATE.workouts){ if(w.ref) continue; if(w.focus&&out[w.focus]==null) out[w.focus]=Math.max(0,Math.floor((Date.now()-w.date)/86400000)); } return out; }
 function est1RM(w,r){ w=parseFloat(w); r=parseFloat(r); if(!isFinite(w)||w<=0||!isFinite(r)||r<1) return 0; if(r===1) return w; return w*(1+r/30); }
-function bestEst1RM(exId,exclId){ let best=0; for(const w of STATE.workouts){ if(w.ref||w.id===exclId) continue; const e=w.exercises.find(x=>x.id===exId); if(!e) continue; e.sets.filter(s=>s.done&&!s.drop).forEach(s=>{ const wt=parseFloat(s.w),r=parseFloat(s.reps); if(wt>0&&r>0) best=Math.max(best,est1RM(wt,r)); }); } return best; }
-function detectPRs(wo){ const prs=[]; wo.exercises.forEach(e=>{ const done=e.sets.filter(s=>s.done&&!s.drop&&parseFloat(s.w)>0&&parseFloat(s.reps)>0); if(!done.length) return; const prevBest=bestEst1RM(e.id,wo.id); if(prevBest<=0) return; let topSet=null,topE=0; done.forEach(s=>{ const v=est1RM(parseFloat(s.w),parseFloat(s.reps)); if(v>topE){topE=v;topSet=s;} }); if(topE>prevBest*1.005) prs.push({name:e.name,w:topSet.w,reps:topSet.reps}); }); return prs; }
+function bestEst1RM(exId,exclId,before){ let best=0; for(const w of STATE.workouts){ if(w.ref||w.id===exclId||(before&&w.date>=before)) continue; const e=w.exercises.find(x=>x.id===exId); if(!e) continue; e.sets.filter(s=>s.done&&!s.drop).forEach(s=>{ const wt=parseFloat(s.w),r=parseFloat(s.reps); if(wt>0&&r>0) best=Math.max(best,est1RM(wt,r)); }); } return best; }
+function detectPRs(wo){ const prs=[]; wo.exercises.forEach(e=>{ const done=e.sets.filter(s=>s.done&&!s.drop&&parseFloat(s.w)>0&&parseFloat(s.reps)>0); if(!done.length) return; const prevBest=bestEst1RM(e.id,wo.id,wo.date); if(prevBest<=0) return; /* v52: a record is judged against what came before it, also after an edit */ let topSet=null,topE=0; done.forEach(s=>{ const v=est1RM(parseFloat(s.w),parseFloat(s.reps)); if(v>topE){topE=v;topSet=s;} }); if(topE>prevBest*1.005) prs.push({name:e.name,w:topSet.w,reps:topSet.reps}); }); return prs; }
 function weeklyVolume(days){ const since=Date.now()-days*86400000; const vol={}; for(const w of STATE.workouts){ if(w.ref||w.date<since) continue; w.exercises.forEach(e=>{ const base=exById(e.id); if(!base) return; const n=e.sets.filter(s=>s.done&&!s.drop).length; if(!n) return; (base.primary||[]).forEach(m=>vol[m]=(vol[m]||0)+n); (base.secondary||[]).forEach(m=>vol[m]=(vol[m]||0)+n*0.5); }); } return vol; }
 function muscleLastTrained(){ const last={}; for(const w of STATE.workouts){ for(const ex of (w.exercises||[])){ if(!(ex.sets&&ex.sets.some(s=>s.done))) continue; for(const m of (ex.muscles||[])){ if(last[m]==null) last[m]=w.date; } } } return last; }
 function workoutMuscleLoad(w){ const load={}; let add=(m,v)=>{ if(MUSCLE_LABEL[m]) load[m]=(load[m]||0)+v; };
@@ -2048,7 +2052,7 @@ function generateOnce(focusKey,duration,mode,opts){ opts=opts||{};
     pool.filter(e=>pinned.has(e.id)&&hitsFocus(e)&&e.role==="compound"&&!chosen.includes(e))
         .forEach(e=>{ if(compCount()<compCap&&chosen.length<sCount) add(e); });
   }
-  if(!isCore){ for(const pat of f.anchors){ if(compCount()>=compCap||chosen.length>=Math.min(2,sCount)) break; let ac=pool.filter(e=>(pat==="press"?isPress(e):pat==="pull"?_isPull(e):e.pattern===pat)&&e.role==="compound"&&!chosen.includes(e)&&jobOK(e)); if(ac.length<2&&(MUST_HAVES[focusKey]||[]).length&&pat==="vert_push") continue; if(focusKey==="lower"&&pat==="hinge"){ const tight=sCount<=MUST_HAVES.lower.length+1; const hm=ac.filter(e=>_mhPri(e,"hams")||(!tight&&!simFamilyOf(e.id).includes("bb_rdl"))); if(hm.length) ac=hm; } /* v52: a rack pull took the hinge slot and shut out every hamstring hinge (one per workout) */ /* a single big overhead press left would be in every plan; the must-have below picks among all of them */ const safe=ac.filter(injOK); if(safe.length) ac=safe; add(pickFrom(ac)); } }
+  if(!isCore){ for(const pat of f.anchors){ if(compCount()>=compCap||chosen.length>=Math.min(2,sCount)) break; let ac=pool.filter(e=>(pat==="press"?isPress(e):pat==="pull"?_isPull(e):e.pattern===pat)&&e.role==="compound"&&!chosen.includes(e)&&jobOK(e)); if(ac.length<2&&(MUST_HAVES[focusKey]||[]).length&&pat==="vert_push") continue; if(focusKey==="upper"&&pat==="pull"&&compCap<3){ const vp=ac.filter(e=>e.pattern==="vert_pull"); if(vp.length) ac=vp; } /* 30 minutes: only two big lifts, and a row also exists as a smaller lift */ if(focusKey==="lower"&&pat==="hinge"){ const tight=sCount<=MUST_HAVES.lower.length+1; const hm=ac.filter(e=>_mhPri(e,"hams")||(!tight&&!simFamilyOf(e.id).includes("bb_rdl"))); if(hm.length) ac=hm; } /* v52: a rack pull took the hinge slot and shut out every hamstring hinge (one per workout) */ /* a single big overhead press left would be in every plan; the must-have below picks among all of them */ const safe=ac.filter(injOK); if(safe.length) ac=safe; add(pickFrom(ac)); } }
   // pinned non-compounds (accessories/isolation/core) — capped like anything else
   pool.filter(e=>pinned.has(e.id)&&(isCore?((e.primary||[]).includes("core")||(e.secondary||[]).includes("core")):hitsFocus(e))&&!chosen.includes(e))
       .forEach(e=>{ if(chosen.length<sCount&&(e.role!=="compound"||compCount()<compCap)) add(e); });
@@ -2058,7 +2062,7 @@ function generateOnce(focusKey,duration,mode,opts){ opts=opts||{};
   if(!isCore&&MUST_HAVES[focusKey]){ const room=()=>chosen.length<(goalDef().skipCoreEmbed?sCount:sCount-1);
     for(const mh of MUST_HAVES[focusKey]){ if(!room()) break; if(mh.ok(chosen)) continue;
       const okFor=pick=>pool.filter(e=>!chosen.includes(e)&&pick(e)&&!simBlocked.has(e.id)&&jobOK(e)&&muscleOK(e)&&patOK(e)&&isoOK(e)&&(e.role!=="compound"||compCount()<compCap));
-      let mc=okFor(mh.pick); if(!mc.length&&mh.alt) mc=okFor(mh.alt); add(pickFrom(mc)); } }
+      let mc=okFor(mh.pick); if(!mc.length&&mh.alt) mc=okFor(mh.alt); const safe=mc.filter(injOK); add(pickFrom(safe.length?safe:mc)); } }
   // fill
   let guard=0;
   while(chosen.length<(isCore?sCount:sCount-1)&&guard++<60){
@@ -2086,7 +2090,7 @@ function generateOnce(focusKey,duration,mode,opts){ opts=opts||{};
     if(!isCore&&MUST_HAVES[focusKey]){ const unmet=MUST_HAVES[focusKey].filter(m=>!m.ok(chosen)); if(unmet.length){ const mc=cands.filter(c=>unmet.some(m=>m.pick(c))); if(mc.length) cands=mc; } }
     const e=pickFrom(cands); if(!e) break; add(e);
   }
-  if(!isCore&&!goalDef().skipCoreEmbed&&chosen.length<sCount){ add(pickFrom(pool.filter(e=>e.role==="core"&&!chosen.includes(e)&&!simBlocked.has(e.id)))); } // guaranteed ab work
+  if(!isCore&&!goalDef().skipCoreEmbed&&chosen.length<sCount){ const cp=pool.filter(e=>e.role==="core"&&!chosen.includes(e)&&!simBlocked.has(e.id)), pc=cp.filter(e=>pinned.has(e.id)); add(pickFrom(pc.length?pc:cp)); } // guaranteed ab work; a pinned one first
   guard=0; while(chosen.length<sCount&&guard++<60){ let cands=isCore?pool.filter(e=>!chosen.includes(e)&&(e.primary.includes("core")||e.secondary.includes("core"))):pool.filter(e=>!chosen.includes(e)&&e.role!=="core"&&hitsFocus(e)&&jobOK(e)&&isoOK(e));
     if(!isCore&&compCount()>=compCap) cands=cands.filter(e=>e.role!=="compound");
     let fresh=cands.filter(e=>!simBlocked.has(e.id)&&muscleOK(e)&&stationOK(e)&&cfxOK(e)&&injOK(e));
@@ -2303,13 +2307,19 @@ function cutWeight(e,wv){ const cls=implClass(e); const target=wv*0.9;
 // it, dumbbells / kettlebells / vests you own, never under the bar. null = nothing fits.
 // A lift done on the Smith is plate-loaded even when its free version holds a dumbbell (seated calf raise).
 const loadCapOf=d=>prefEquipActive(d)&&isBarbellEx(d)&&d.loadCap!=="vest"?null:d.loadCap; // (the inverted row hangs from the bar: its weight is always the vest)
+const CABLE_STACK=200; const onCable=d=>(d.requires||[]).some(r=>/^cable_/.test(r)); // 200 lb stack
 function loadNear(d,target,max){ if(!(target>0)) return null; const near=L=>{ const c=L.filter(x=>x<=max+1e-9); return c.length?c.reduce((a,b)=>Math.abs(b-target)<Math.abs(a-target)?b:a):null; }; const lc=loadCapOf(d);
   if(ADDED_LOAD(lc)){ const L=capLoads(lc); return L&&L.length?near(L):Math.min(max,round5(target)); }
   if(isBarbellEx(d)){ const bar=barWeightFor(d); const r=round5(target); if(r>=bar&&r<=max&&loadableBar(r,bar)) return r; let best=null;
     for(let t=Math.max(bar,Math.floor((target-40)*2)/2);t<=Math.min(max,target+40)+1e-9;t+=0.5){ if(loadableBar(t,bar)&&(best==null||Math.abs(t-target)<Math.abs(best-target)-1e-9)) best=t; }
+    for(let t=Math.floor(Math.min(max,target)*2)/2;best==null&&t>bar;t-=0.5) if(loadableBar(t,bar)) best=t; // more than all your plates: the most you can load
     return best!=null?best:(bar<=max?bar:null); }
   const cls=implClass(d); if(cls==="db"||cls==="kb"){ const L=loadsFor(cls==="db"?"dumbbells":"kettlebell"); if(L&&L.length) return near(L); }
   const r=Math.max(5,round5(target)); return r<=max?r:null; }
+// "225 → 130 lb, 3 × 10, effort 7. first week back": always read off the sets as planned
+function coachText(e,rx,sets,reps,cut){ const l=sets.filter(s=>!s.drop), open=l.filter(s=>!s.done); const now=Math.max(0,...(open.length?open:l).map(s=>parseFloat(s.w)||0)), was=lastWeightOf(e), bits=[];
+  if(now>0&&!cut) bits.push(was>0&&was!==now?was+" → "+now+" lb":now+" lb"); if(rx.sets||rx.reps) bits.push(l.length+" × "+reps); if(rx.rpe) bits.push("effort "+rx.rpe); if(rx.tempo) bits.push("tempo "+rx.tempo);
+  return bits.join(", ")+(rx.note?(bits.length?". ":"")+rx.note:""); }
 function dropWeight(ex){ const base=Math.max(0,...workSets(ex).map(s=>parseFloat(s.w)||0)), d=exById(ex.id); if(!(base>0)) return ""; const w=d?loadNear(d,base*(1-ex.dropPct),base):round5(base*(1-ex.dropPct)); return w!=null&&w<base?w:""; }
 function buildLoggable(e,opts){ opts=opts||{};
   let sc=schemeFor(e.role); const prev=lastSession(e.id);
@@ -2338,6 +2348,9 @@ function buildLoggable(e,opts){ opts=opts||{};
     // v52: a weight you can load, and never more than the normal next step up (135 for 11 reps used to come back as 145)
     const up=nextLoad({id:e.id,barbell:isBarbellEx(e),muscles:[...e.primary,...(e.secondary||[])]},w); const nw=loadNear(e,want,Math.max(w,up||w));
     return (nw>0&&Math.abs(nw-w)>=(want>w?1:5))?nw:null; };
+  // v52 review: on a lighter day the cut is taken from the weight you normally use. Rescaling it to the coach's
+  // reps first made the rescaled weight your "normal" from then on.
+  const cutDay=!!(ret||(rx&&(rx.weight||rx.pct))), wasCut=!!(prev&&(prev.retCut||(prev.rx&&(prev.rx.pct||prev.rx.reps))));
   for(let i=0;i<sc.sets;i++){ const src=psets?(psets[i]||psets[psets.length-1]):null;
     let w=src?src.w:"", rp=src?src.reps:"";
     // v47: last time was a one-day worn-muscle cut (below) and the person lifted the cut
@@ -2357,10 +2370,10 @@ function buildLoggable(e,opts){ opts=opts||{};
     // rescaling on them pushed lifts ending the year lighter from 8% to 14% in the audit.
     const prevRng=prev&&String((prev.scheme||"").split("× ")[1]||"").trim();
     if(restored){ w=String(src.cutNext!=null?src.cutNext:src.cutFrom);
-      if(metric==="reps"&&!src.band&&prevRng&&prevRng!==String(sc.reps)){ const nw=scaleW(w,src.reps); if(nw!=null&&nw<+w){ if(!scaledFrom) scaledFrom={w,reps:src.reps}; w=String(nw); rp=lo?String(lo):""; } } }
+      if(metric==="reps"&&!src.band&&!wasCut&&!cutDay&&prevRng&&prevRng!==String(sc.reps)){ const nw=scaleW(w,src.reps); if(nw!=null&&nw<+w){ if(!scaledFrom) scaledFrom={w,reps:src.reps}; w=String(nw); rp=lo?String(lo):""; } } }
     // v52: a return-plan day done lighter still than planned: come back to the normal weight in the same proportion
-    else if(ret&&src&&src.cutFrom!=null&&isFinite(lw)&&lw>0&&lw<parseFloat(src.cutTo)){ const nw=loadNear(e,parseFloat(src.cutFrom)*lw/parseFloat(src.cutTo),parseFloat(src.cutFrom)); if(nw!=null){ w=String(nw); rp=lo?String(lo):rp; } }
-    else if(src&&metric==="reps"&&!src.band&&!restored){ /* v52: short by 1 or 2 reps on the same plan = same weight again; 3 or more short = lighter */ const nearMiss=prevRng===String(sc.reps)&&lo!=null&&+src.reps<lo&&+src.reps>=lo-2; const nw=nearMiss?null:scaleW(src.w,src.reps); if(nw!=null){ if(!scaledFrom) scaledFrom={w:src.w,reps:src.reps}; w=String(nw); rp=lo?String(lo):""; } }
+    else if((ret||wasCut||(prev&&prev.retCut))&&src&&src.cutFrom!=null&&isFinite(lw)&&lw>0&&lw<parseFloat(src.cutTo)){ const nw=loadNear(e,parseFloat(src.cutFrom)*lw/parseFloat(src.cutTo),parseFloat(src.cutFrom)); if(nw!=null){ w=String(nw); rp=lo?String(lo):rp; } }
+    else if(src&&metric==="reps"&&!src.band&&!restored){ /* v52: short by 1 or 2 reps on the same plan = same weight again; 3 or more short = lighter */ const nearMiss=prevRng===String(sc.reps)&&lo!=null&&+src.reps<lo&&+src.reps>=lo-2; const nw=nearMiss||(cutDay&&rx&&rx.reps)?null:scaleW(src.w,src.reps); if(nw!=null){ if(!scaledFrom) scaledFrom={w:src.w,reps:src.reps}; w=String(nw); rp=lo?String(lo):""; } }
     // v44: keep planned reps inside the range even when the weight can't move (light DBs,
     // bodyweight) — scaleW only resets reps when the weight changes by >=5 lb.
     if(metric==="reps"&&rng&&rp!==""&&isFinite(+rp)&&+rp>0){ if(+rp<lo) rp=String(lo); else if(+rp>hi) rp=String(hi); }
@@ -2384,14 +2397,13 @@ function buildLoggable(e,opts){ opts=opts||{};
   const normal=Math.max(0,...sets.map(s=>parseFloat(s.w)||0)); let coach=null, retCut=null;
   const setLoad=(s,to,keep)=>{ const from=parseFloat(s.w); if(keep&&from>to){ s.cutFrom=String(from); s.cutTo=String(to); } s.w=String(to); delete s.suggested; };
   if(rx){ const lighter=[];
-    sets.forEach((s,i)=>{ if(rx.weight&&!s.band){ const want=rx.weight[Math.min(i,rx.weight.length-1)]; const nw=loadNear(e,want,want*1.04+0.5); if(nw!=null){ lighter[i]=normal>0&&nw<normal; setLoad(s,nw,!!ret); } }
-      else if(rx.pct&&rx.pct<100&&!ret){ const wv=parseFloat(s.w); if(wv>0&&!s.band){ const nw=loadNear(e,wv*rx.pct/100,wv); if(nw!=null&&nw<wv){ lighter[i]=true; setLoad(s,nw,true); } } }
+    sets.forEach((s,i)=>{ if(rx.weight&&!s.band){ const want=rx.weight[Math.min(i,rx.weight.length-1)]; let nw=loadNear(e,want,want*1.04+0.5); if(nw==null) nw=loadNear(e,want,1e6); /* lighter than anything you have: the lightest */ if(onCable(e)) nw=Math.min(nw,CABLE_STACK); if(nw!=null){ lighter[i]=normal>0&&nw<normal; setLoad(s,nw,!!ret); } }
+      else if(rx.pct&&rx.pct<100){ const wv=parseFloat(s.w); if(wv>0&&!s.band){ const nw=loadNear(e,wv*rx.pct/100,wv); if(nw!=null&&nw<wv){ lighter[i]=true; setLoad(s,nw,true); } } }
       if(rx.reps){ const v=rx.reps.list?rx.reps.list[Math.min(i,rx.reps.list.length-1)]:null; s.reps=String(v!=null?v:(parseFloat(s.reps)>=rx.reps.lo&&parseFloat(s.reps)<=rx.reps.hi&&!rx.weight?s.reps:(lighter[i]?rx.reps.hi:rx.reps.lo))); } });
     scaledFrom=null; }
-  if(ret&&!(rx&&rx.weight)){ let from=0,to=0; sets.forEach(s=>{ const wv=parseFloat(s.w); if(!(wv>0)||s.band) return; const nw=loadNear(e,wv*ret.pct/100,wv); if(nw!=null&&nw<wv){ from=Math.max(from,wv); to=Math.max(to,nw); setLoad(s,nw,true); if(hi&&metric==="reps"&&!(rx&&rx.reps)) s.reps=String(hi); } });
+  if(ret&&!(rx&&(rx.weight||rx.pct))){ let from=0,to=0; sets.forEach(s=>{ const wv=parseFloat(s.w); if(!(wv>0)||s.band) return; const nw=loadNear(e,wv*ret.pct/100,wv); if(nw!=null&&nw<wv){ from=Math.max(from,wv); to=Math.max(to,nw); setLoad(s,nw,true); if(hi&&metric==="reps"&&!(rx&&rx.reps)) s.reps=String(hi); } });
     if(from) retCut={from,to,pct:ret.pct}; }
-  if(rx){ const now=Math.max(0,...sets.map(s=>parseFloat(s.w)||0)); const bits=[]; if(now>0&&!retCut) { const was=lastWeightOf(e); bits.push(was>0&&was!==now?was+" → "+now+" lb":now+" lb"); }; if(rx.sets||rx.reps) bits.push(sc.sets+" × "+repLabel); if(rx.rpe) bits.push("effort "+rx.rpe); if(rx.tempo) bits.push("tempo "+rx.tempo);
-    coach=bits.join(", ")+(rx.note?(bits.length?". ":"")+rx.note:""); if(rx.weight) startHint=null; }
+  if(rx){ coach=coachText(e,rx,sets,repLabel,!!retCut); if(rx.weight) startHint=null; }
   const planned=!!(ret||(rx&&(rx.weight||rx.pct))); // the coach or the return plan already set the load: no other cut on top
   let fatigueCut=null;
   if(metric==="reps"&&!planned){ const rdMap=readiness(); const primaryRd=Math.min(1,...(e.primary||[]).map(m=>rdMap[m]!=null?rdMap[m]:1));
@@ -2483,15 +2495,16 @@ function groupExercises(list,mode){
 // comes from the new lift's own history (a return plan is applied to it like to every other lift).
 function carryRx(old){ const x=old&&old.rx; if(!x) return null; const o={}; if(x.sets) o.sets=x.sets; if(x.reps) o.reps={text:x.reps.text,lo:x.reps.lo,hi:x.reps.hi}; if(x.rest) o.rest=x.rest; if(x.rpe) o.rpe=x.rpe; if(x.alts) o.alts=x.alts;
   let pct=x.pct||null; if(!pct&&x.weight){ const n=x.normal, w=Math.max(...x.weight); if(n>0&&w<n) pct=Math.round(w/n*100); } if(pct&&pct<100) o.pct=pct; return Object.keys(o).length?o:null; }
-function loggableFor(d,old,rx){ const c=rx||carryRx(old); const od=old&&exById(old.id); if(c&&c.reps&&!rx&&od&&(od.metric||"reps")!==(d.metric||"reps")) delete c.reps; return buildLoggable(d,c?{rx:c}:{}); }
+function loggableFor(d,old,rx){ let c=carryRx(old); const od=old&&exById(old.id); if(c&&rx){ if(rx.weight) delete c.pct; c=Object.assign(c,rx); } else if(rx) c=rx; if(c&&c.reps&&!(rx&&rx.reps)&&od&&(od.metric||"reps")!==(d.metric||"reps")) delete c.reps; return buildLoggable(d,c?{rx:c}:{}); }
 // Put lift d in the place of exercise idx. Ticked sets are never lost: a part-done lift stays in the
 // workout as finished work, and the new one takes over the sets that were left.
-function swapInto(w,idx,d,opts){ opts=opts||{}; const old=w.exercises[idx], g=w.groups.find(x=>x.items.includes(old.id)); const nl=loggableFor(d,old,opts.rx); const ow=workSets(old), doneN=ow.filter(s=>s.done).length;
+function swapInto(w,idx,d,opts){ opts=opts||{}; const old=w.exercises[idx], g=w.groups.find(x=>x.items.includes(old.id)); const nl=loggableFor(d,old,opts.rx); const ow=workSets(old), doneN=ow.filter(s=>s.done).length, keep=old.sets.some(s=>s.done), off=isRoundGroup(g)?(old.roundOff||0)+doneN:0;
   const same=(old.metric||"reps")===(nl.metric||"reps"); if(same) nl.sets.forEach((s,i)=>{ const o=ow[i]||ow[ow.length-1]; if(!s.drop&&o&&(s.reps===""||s.reps==null)) s.reps=o.reps; });
-  if(doneN){ const left=Math.max(1,ow.length-doneN); if(!(opts.rx&&opts.rx.sets)){ const ws=workSets(nl); ws.slice(left).forEach(s=>nl.sets.splice(nl.sets.indexOf(s),1)); nl.scheme=String(nl.scheme).replace(/^\d+/,String(workSets(nl).length)); if(nl.coach) nl.coach=nl.coach.replace(/(^|, )\d+ × /,"$1"+workSets(nl).length+" × "); }
-    if(isRoundGroup(g)) nl.roundOff=doneN; old.sets=old.sets.filter(s=>s.done); old.scheme=String(old.scheme||"").replace(/^\d+/,String(workSets(old).length)); }
-  if(g){ g.items[g.items.indexOf(old.id)]=d.id; if(doneN) w.groups.splice(w.groups.indexOf(g),0,{type:"straight",items:[old.id]}); }
-  if(doneN) w.exercises.splice(idx,1,old,nl); else w.exercises[idx]=nl;
+  if(doneN||off){ const left=Math.max(1,ow.length-doneN); if(!(opts.rx&&opts.rx.sets)){ const ws=workSets(nl); ws.slice(left).forEach(s=>nl.sets.splice(nl.sets.indexOf(s),1)); nl.scheme=String(nl.scheme).replace(/^\d+/,String(workSets(nl).length)); if(nl.coach) nl.coach=nl.coach.replace(/(^|, )\d+ × /,"$1"+workSets(nl).length+" × "); }
+    if(off) nl.roundOff=off; }
+  if(keep){ old.sets=old.sets.filter(s=>s.done); delete old.roundOff; old.scheme=String(old.scheme||"").replace(/^\d+/,String(workSets(old).length||1)); }
+  if(g){ g.items[g.items.indexOf(old.id)]=d.id; if(keep) w.groups.splice(w.groups.indexOf(g),0,{type:"straight",items:[old.id]}); }
+  if(keep) w.exercises.splice(idx,1,old,nl); else w.exercises[idx]=nl;
   if(w._at===old.id) w._at=d.id;
   if(!w.swaps) w.swaps=[]; w.swaps.push({from:old.id,fromName:old.name,to:d.id,toName:nl.name,t:Date.now(),reason:opts.reason||"manual",...(doneN?{kept:doneN}:{})});
   if(w.swapOptions&&w.swapOptions[old.id]) w.swapOptions[old.id].picked=d.id+' "'+nl.name+'"';
@@ -2650,13 +2663,15 @@ function startWork(name){
   rtRun();
 }
 // +15 after the alarm adds 15 seconds from now
-function adjustRest(d){ if(!rtEl.classList.contains("show")&&!RT.int) return; if(RT.up) return; const left=RT.over?0:RT.left; const n=Math.max(0,left+d); if(RT.over&&n<=0) return; RT.config=Math.max(0,RT.config+d); RT.end=Date.now()+n*1000; RT.left=n; if(brEl&&n>10) brEl.classList.remove("urgent"); rtRun(); if(feat("bigrest")) brUpdate(); saveRestKey(); }
+function adjustRest(d){ if(!rtEl.classList.contains("show")&&!RT.int&&!(brEl&&brEl.classList.contains("show"))) return; if(RT.up) return; const left=RT.over?0:RT.left; const n=Math.max(0,left+d); if(RT.over&&n<=0) return; RT.config=Math.max(0,RT.config+d); RT.end=Date.now()+n*1000; RT.left=n; if(brEl&&n>10) brEl.classList.remove("urgent"); rtRun(); if(feat("bigrest")) brUpdate(); saveRestKey(); }
 function setRest(sec){ if(RT.up||!Number.isFinite(sec)||sec<=0) return; RT.config=sec; RT.end=Date.now()+sec*1000; RT.left=sec; rtRun(); if(feat("bigrest")) brUpdate(); saveRestKey(); }
 function saveRestKey(){ if(RT.key&&RT.config>0){ if(!STATE.settings.restOverrides) STATE.settings.restOverrides={}; STATE.settings.restOverrides[RT.key]=RT.config; pSet(); if(STATE.current&&STATE.tab==="today") renderToday(); } }
 function stopRest(){ rtStop(); RT.over=false; rtEl.classList.remove("show","done"); hideRtEdit(); brHide(); }
 function showRtEdit(){ if(RT.up) return; const i=document.getElementById("rtEdit"),v=document.getElementById("rtVal"); i.value=RT.config; v.style.display="none"; i.style.display="inline-block"; i.focus(); i.select&&i.select(); }
 function hideRtEdit(){ const i=document.getElementById("rtEdit"),v=document.getElementById("rtVal"); if(i){i.style.display="none";} if(v){v.style.display="";} }
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&RT.int) rtTick(); });
+// back in the app: a plan drawn in the morning, or yesterday, is refreshed
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState!=="visible") return; const stale=dropStaleCurrent(); if(STATE.tab==="today"&&!STATE.current&&(stale||(UI.shown&&UI.shown.key!==planKey()))) renderToday(); });
 rtEl.addEventListener("click",e=>{ const b=e.target.closest("[data-rt]"); if(!b) return; const v=b.dataset.rt; if(v==="skip") stopRest(); else if(v==="edit") showRtEdit(); else adjustRest(+v); });
 document.getElementById("rtEdit").addEventListener("change",e=>{ setRest(parseInt(e.target.value,10)); hideRtEdit(); });
 document.getElementById("rtEdit").addEventListener("blur",()=>{ hideRtEdit(); });
@@ -2736,7 +2751,7 @@ document.getElementById("modal").addEventListener("click",e=>{ const m=e.current
   if(a==="letick"){ const {s}=logEditSet(ac.dataset.le); if(s){ s.done=!s.done; ac.classList.toggle("done",s.done); } return; }
   if(a==="lecancel"){ LOG_EDIT=null; m.classList.remove("show"); return; }
   if(a==="lesave"){ if(!logEditSave()){ toast("Couldn't save the change"); return; } LOG_EDIT=null; m.classList.remove("show"); renderLog(); toast("Session updated"); return; }
-  if(a==="ledelete"){ if(!confirm("Delete this session from your log?\n\nIts sets, records and volume are gone for good. (A backup you made earlier still has it.)")) return; deleteSession(LOG_EDIT.id); LOG_EDIT=null; m.classList.remove("show"); render(); toast("Session deleted"); return; }
+  if(a==="ledelete"){ if(!confirm("Delete this session from your log?\n\nIts sets, records and volume are gone for good. Importing an older backup won't bring them back.")) return; if(!deleteSession(LOG_EDIT.id)){ toast("Couldn't delete it: your phone's storage is full"); return; } LOG_EDIT=null; m.classList.remove("show"); render(); toast("Session deleted"); return; }
   if(a==="coachclose"){ COACH_PENDING=null; m.classList.remove("show"); return; }
   if(a==="coachask"){ const k=ac.dataset.k; m.classList.remove("show"); coachExport(hasOwnKey(COACH_ASKS,k)?k:"question"); return; }
   if(a==="coachapply"){ const plan=COACH_PENDING; if(!plan||!plan.changes.length) return;
@@ -2750,7 +2765,7 @@ document.getElementById("modal").addEventListener("click",e=>{ const m=e.current
   if(a==="openyt"){ let win=null; try{ win=window.open(ac.dataset.url,"_blank","noopener"); }catch(e2){} if(!win) toast("Blocked here — tap Copy, paste in your browser"); else m.classList.remove("show"); }
   else if(a==="copyurl"){ toast(copyText(ac.dataset.url)?"Link copied — paste in your browser":"Press-and-hold the link below to copy"); }
   else if(a==="copydata"){ const out=document.getElementById("syncOut"); toast(copyText(out?out.textContent:"")?"Data copied — paste it on your other device":"Press-and-hold the box to select & copy"); }
-  else if(a==="importdata"){ const ta=document.getElementById("syncIn"); if(importData(ta?ta.value:"")){ m.classList.remove("show"); STATE.tab="log"; render(); toast("Imported & merged"+(IMPORT_NOTICE?" — "+IMPORT_NOTICE:"")); } else toast("Couldn’t read that — check the pasted text"); }
+  else if(a==="importdata"){ const ta=document.getElementById("syncIn"); if(importData(ta?ta.value:"")){ m.classList.remove("show"); STATE.tab="log"; render(); toast("Imported & merged"+(IMPORT_NOTICE?" — "+IMPORT_NOTICE:"")); } else toast(IMPORT_ERR||"Couldn’t read that — check the pasted text"); }
   else if(a==="rdexpiry"){ const mu=ac.dataset.m; if(!STATE.settings.rdOverride) STATE.settings.rdOverride={};
     const hv=ac.dataset.h==="never"?null:+ac.dataset.h;
     const existing=STATE.settings.rdOverride[mu];
@@ -2821,7 +2836,7 @@ function fitToDuration(w,duration,isCoreFocus){
     // v46: skip exercises whose removal would break a COACHING.md must-have or drop the day's
     // only core exercise (trimming the last isolation was removing the curl / lateral raise
     // the must-haves had just added — 1-2% of Pull/Push days). Falls through to set trimming.
-    const keep=i=>{ const defs=w.exercises.map(e=>exById(e.id)); const rest=defs.filter((d,j)=>j!==i&&d); const all=defs.filter(Boolean);
+    const keep=i=>{ if((STATE.settings.pinned||[]).includes(w.exercises[i].id)) return true; const defs=w.exercises.map(e=>exById(e.id)); const rest=defs.filter((d,j)=>j!==i&&d); const all=defs.filter(Boolean);
       if((MUST_HAVES[w.focus]||[]).some(m=>m.ok(all)&&!m.ok(rest))) return true;
       const cr=d=>d&&(d.primary||[]).includes("core");
       return !isCoreFocus&&!goalDef().skipCoreEmbed&&cr(defs[i])&&!rest.some(cr); };
@@ -2955,12 +2970,15 @@ function parseVoiceSet(txt){ const m=String(txt).toLowerCase().replace(/,/g,"").
 // The plan on the card is a real, finished workout, so Start begins exactly what you see. It is kept for
 // the day and rebuilt only when something it depends on changes (gear, bans, goal, recovery, the log...).
 function planKey(){ const s=STATE.settings, c=s.coach||{}, w0=STATE.workouts[0]; const f=selectedFocus();
-  const dep=[BUILD,dayStart(Date.now()),f,resolvedDuration(f),selectedStyle(),UI.hardDay,s.goal,s.experience,s.blocked,s.pinned,s.recWeights,s.smithPref,s.injuries,s.rdOverride,s.restOverrides,s.bikeWork,s.bikeRest,s.skiWork,s.skiRest,s.sledLane,s.barbellReloadSec,s.stationChangeSec,c.block,c.ret,STATE.equipment.map(x=>[x.id,x.on,x.caps,x.loads,x.bar,x.plateInv]),STATE.workouts.length,w0&&w0.id,w0&&w0.date];
+  const dep=[BUILD,dayStart(Date.now()),f,resolvedDuration(f),selectedStyle(),UI.hardDay,s.goal,s.experience,s.blocked,s.pinned,s.recWeights,s.smithPref,s.injuries,s.rdOverride,s.restOverrides,s.bikeWork,s.bikeRest,s.skiWork,s.skiRest,s.sledLane,s.barbellReloadSec,s.stationChangeSec,c.block,c.ret,STATE.equipment.map(x=>[x.id,x.on,x.caps,x.loads,x.bar,x.plateInv]),STATE.workouts.length,w0&&w0.id,w0&&w0.date,s.logRev,s.coachSwaps,s.hrMax,s.hrRest,feat("injury")];
   let h=5381; const str=JSON.stringify(dep); for(let i=0;i<str.length;i++) h=((h*33)^str.charCodeAt(i))>>>0; return h+"."+str.length; }
 function buildPlan(opts){ const f=selectedFocus(), t=pickedToday("_style"); return generate(f,resolvedDuration(f),selectedStyle(),Object.assign({},opts||{},t?{style:t}:{})); }
-function setPlan(w){ UI.plan={key:planKey(),w}; lsSet("gym_plan",UI.plan); return w; }
-function todaysPlan(){ const k=planKey(); let p=UI.plan; if(!p||p.key!==k){ p=lsGet("gym_plan"); if(!p||p.key!==k||!normSession(p.w)||!FOCI[p.w.focus]) p=null; }
+const savedPlans=()=>{ const l=lsGet("gym_plan"); return Array.isArray(l)?l.filter(p=>p&&p.key&&normSession(p.w)&&FOCI[p.w.focus]):[]; };
+function setPlan(w){ UI.plan={key:planKey(),w}; lsSet("gym_plan",[UI.plan].concat(savedPlans().filter(p=>p.key!==UI.plan.key)).slice(0,8)); return w; } // one per slot, length and style, so looking at another one doesn't lose yours
+function todaysPlan(){ const k=planKey(); let p=UI.plan; if(!p||p.key!==k) p=savedPlans().find(x=>x.key===k)||null;
   if(!p){ UI.seen=new Set(); return setPlan(buildPlan()); } UI.plan=p; return p.w; }
+function dropStaleCurrent(){ const w=STATE.current; if(!w||w.startedAt||w.fromClaude||w.fromTpl||w.custom||hasLoggedWork(w)||!(w.date>0)||dayStart(w.date)>=dayStart(Date.now())) return false;
+  if((w.swaps||[]).length||(w.exercises||[]).some(e=>(e.sets||[]).some(s=>s._we||s._re))) return false; STATE.current=null; pCur(); return true; }
 const liftIds=w=>new Set((w&&w.exercises||[]).map(e=>e.id));
 // "Give me something different": today's lifts are avoided, and earlier plans of the day count less
 function differentOpts(w){ if(!UI.seen) UI.seen=new Set(); const avoid=liftIds(w); const o={avoid,seen:new Set(UI.seen)}; avoid.forEach(id=>UI.seen.add(id)); return o; }
@@ -2991,7 +3009,8 @@ function renderIntensity(f){ const F=FOCI[f]; if(!F||!F.machineSess||F.machineSe
 function renderSlots(sel){ const now=Date.now(), p=planFor(now); if(!(p.am&&FOCI[p.am])||!(p.pm&&FOCI[p.pm])) return "";
   const b=(k,l)=>`<button class="chip ${k===sel?"on":""}" data-focus="${k}">${l}: ${FOCI[k].name}${doneToday(k,now)?" ✓":""}</button>`;
   return `<div class="row slots" style="gap:7px;margin:2px 0 10px;flex-wrap:wrap">${b(p.am,"Morning")}${b(p.pm,"Evening")}</div>`; }
-function renderPlanCard(){ const sel=selectedFocus(), F=FOCI[sel], w=todaysPlan(), now=Date.now(); const ret=returnNow(now);
+function shownPlan(){ const p=UI.shown; return p&&dayStart(p.t)===dayStart(Date.now())?p.w:todaysPlan(); } // what the card on the screen says, also when noon passed since it was drawn
+function renderPlanCard(){ const sel=selectedFocus(), F=FOCI[sel], w=todaysPlan(), now=Date.now(); UI.shown={key:UI.plan.key,w,t:now}; const ret=returnNow(now);
   const day=new Date(now).toLocaleDateString(undefined,{weekday:"long"});
   let h=`<div class="panel plancard"><div class="eyebrow">${esc(day)}</div><div class="wo-title" style="font-size:40px;margin:6px 0 4px">${F.name}</div>
     <div class="planwhy">${w.duration} min, ${esc(focusReason(sel))}${F.cardio?"":" · "+styleName(w)}</div>`;
@@ -3072,11 +3091,12 @@ const isRoundGroup=g=>!!(g&&g.items&&g.items.length>1);
 function roundsOf(g,w){ const exs=g.items.map(id=>w.exercises.find(e=>e.id===id)).filter(Boolean); const off=e=>e.roundOff||0, n=Math.max(1,...exs.map(e=>off(e)+workSets(e).length)); const rows=[]; // roundOff: swapped in after that many rounds
   for(let r=0;r<n;r++){ const row=[]; exs.forEach(e=>{ const ws=workSets(e), k=r-off(e); if(k>=0&&ws[k]) row.push({e,s:ws[k],si:e.sets.indexOf(ws[k])}); if(k===ws.length-1&&r===n-1) e.sets.forEach((x,si)=>{ if(x.drop) row.push({e,s:x,si,drop:true}); }); }); rows.push(row); }
   return rows; }
-const roundDone=row=>row.every(x=>x.s.done||x.drop);
+const dropLeft=e=>!!(e&&(e.sets||[]).some(s=>s.drop&&!s.done));
+const roundDone=row=>row.every(x=>x.s.done);
 function curRound(g,w){ const rows=roundsOf(g,w); return rows.findIndex(r=>!roundDone(r)); }
 // Where the workout is now: the first group (in order) with something left to do. It starts from the
 // group last worked in, so doing things out of order never throws you back to the top.
-function groupLeft(g,w){ return g.items.some(id=>{ const e=w.exercises.find(x=>x.id===id); return e&&workSets(e).some(s=>!s.done); }); }
+function groupLeft(g,w){ return g.items.some(id=>{ const e=w.exercises.find(x=>x.id===id); return e&&(workSets(e).some(s=>!s.done)||(g.items.includes(w._at)&&dropLeft(e))); }); }
 function curGroupIndex(w){ const gs=w.groups||[]; const at=gs.findIndex(g=>w._at&&g.items.includes(w._at)); if(at>=0&&groupLeft(gs[at],w)) return at;
   for(let k=1;k<=gs.length;k++){ const gi=(Math.max(-1,at)+k)%gs.length; if(groupLeft(gs[gi],w)) return gi; } return -1; }
 function loadText(e,s){ if(!e||!s) return ""; const u=e.metric==="time"?" s":e.metric==="carry"?" steps":""; const reps=s.reps!==""&&s.reps!=null?String(s.reps)+u:"";
@@ -3085,8 +3105,8 @@ function loadText(e,s){ if(!e||!s) return ""; const u=e.metric==="time"?" s":e.m
 function platesText(e,s){ const wv=parseFloat(s&&s.w), d=e&&exById(e.id); if(!d||!(wv>0)||!e.barbell) return ""; const p=platesPerSide(wv,barWeightFor(e)); return p.plates.length?"Each side: "+p.plates.join(", "):"Empty bar"; }
 // What comes after the set or round just finished (for the big rest timer)
 function upNext(w,g){ const gs=w.groups||[]; let ng=g&&groupLeft(g,w)?g:null; if(!ng){ const i=curGroupIndex(w); ng=i>=0?gs[i]:null; } if(!ng) return null;
-  if(isRoundGroup(ng)){ const r=curRound(ng,w), rows=roundsOf(ng,w); return {round:true,r:r+1,n:rows.length,title:"Up next, round "+(r+1)+" of "+rows.length,lines:rows[r].filter(x=>!x.s.done).map(x=>[x.e.name,loadText(x.e,x.s)])}; }
-  const e=w.exercises.find(x=>x.id===ng.items[0]), ws=workSets(e), k=ws.findIndex(s=>!s.done); return {title:"Up next, set "+(k+1)+" of "+ws.length,name:e.name,load:loadText(e,ws[k]),plates:platesText(e,ws[k])}; }
+  if(isRoundGroup(ng)){ const r=curRound(ng,w), rows=roundsOf(ng,w); return {round:true,r:r+1,n:rows.length,title:"Up next, round "+(r+1)+" of "+rows.length,lines:rows[r].filter(x=>!x.s.done).map(x=>[x.e.name+(x.drop?" (drop set)":""),loadText(x.e,x.s)])}; }
+  const e=w.exercises.find(x=>x.id===ng.items[0]), ws=workSets(e), k=ws.findIndex(s=>!s.done); if(k<0){ const d=e.sets.find(s=>s.drop&&!s.done); return {drop:true,title:"Up next, drop set (no rest needed)",name:e.name,load:loadText(e,d),plates:platesText(e,d)}; } return {title:"Up next, set "+(k+1)+" of "+ws.length,name:e.name,load:loadText(e,ws[k]),plates:platesText(e,ws[k])}; }
 function foldedEx(ex,idx){ const ws=ex.sets.filter(s=>s.done&&!s.drop), top=Math.max(0,...ws.map(s=>parseFloat(s.w)||0));
   return `<button class="exdone" data-action="exopen" data-id="${esc(ex.id)}"><span class="tick">✓</span><span class="exd-n">${esc(ex.name)} — ${ws.length} set${ws.length===1?"":"s"}${top?", "+top+" lb":""}</span><span class="exd-r">${ex.rpe?"effort "+ex.rpe:"rate effort"} ▾</span></button>`; }
 const moveBtns=(w,gi)=>feat("reorder")&&w.groups.length>1?`<span class="mvs"><button class="chip gmove" data-action="gmove" data-gi="${gi}" data-dir="-1" title="Move up">▲</button><button class="chip gmove" data-action="gmove" data-gi="${gi}" data-dir="1" title="Move down">▼</button></span>`:"";
@@ -3123,8 +3143,8 @@ function renderWorkout(w,editable){
     if(multi){ html+=renderCircuit(g,gi,w,gi===cg); return; }
     const idx=idxById[g.items[0]]; if(idx==null) return; const ex=w.exercises[idx];
     // a finished exercise folds to one line once you have moved on (or rated it); tap it to open it again
-    if(exAllDone(ex)&&gi!==cg&&(ex.rpe||w._at!==ex.id)&&!UI.openDone.has(ex.id)){ html+=`<div class="group fold">${foldedEx(ex,idx)}</div>`; return; }
-    html+=`<div class="group${gi===cg?" cur":""}" data-gi="${gi}"><div class="group-h"><span class="gr" style="margin-left:0">Exercise ${w.groups.slice(0,gi).reduce((a,x)=>a+x.items.length,0)+1} of ${tot}</span>${exAllDone(ex)?`<button class="chip" data-action="exopen" data-id="${esc(ex.id)}">fold ▴</button>`:""}${moveBtns(w,gi)}</div>${renderExercise(ex,idx,true,w,false)}</div>`;
+    if(exAllDone(ex)&&(UI.folded.has(ex.id)||(gi!==cg&&!dropLeft(ex)&&(ex.rpe||w._at!==ex.id)&&!UI.openDone.has(ex.id)))){ html+=`<div class="group fold">${foldedEx(ex,idx)}</div>`; return; }
+    html+=`<div class="group${gi===cg?" cur":""}" data-gi="${gi}"><div class="group-h"><span class="gr" style="margin-left:0">Exercise ${w.groups.slice(0,gi).reduce((a,x)=>a+x.items.length,0)+1} of ${tot}</span>${exAllDone(ex)?`<button class="chip" data-action="exopen" data-fold="1" data-id="${esc(ex.id)}">fold ▴</button>`:""}${moveBtns(w,gi)}</div>${renderExercise(ex,idx,true,w,false)}</div>`;
   });
   html+=`</div>`;
   if(w.conditioning&&w.conditioning.length){ w.conditioning.forEach((c,ci)=>{ html+=`<div class="group"><div class="group-h"><span class="gk" style="color:var(--steel)">Conditioning</span></div><div class="cond"><div class="ex-top"><span class="ex-name">${esc(c.name)}</span></div><div class="proto">${esc(c.proto)}</div>${editable?renderCondSets(c,ci):""}${editable?`<div class="ctrls" style="margin-top:9px"><button class="chip ${c._running?"on2":""}" data-action="condstart" data-ci="${ci}"><svg viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z" fill="currentColor" stroke="none"/></svg>${c._running?"Lap running":"Start"}</button><button class="chip rest" data-action="rest" data-sec="60" data-key="cond_${esc(c.id)}" data-name="${esc(c.name)} rest"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13V9M9 2h6"/></svg>Rest</button>${ytChip(c.name,c.base||c.id)}<button class="chip ${UI.openCondSwap.has(c.id)?"on":""}" data-action="condswap" data-ci="${ci}"><svg viewBox="0 0 24 24"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>Swap</button><button class="chip ${UI.moreOpen.has("cond_"+c.id)?"on":""}" data-action="more" data-id="cond_${esc(c.id)}" title="More">•••</button></div>${UI.openCondSwap.has(c.id)?renderCondSwap(c,ci,w):""}${UI.moreOpen.has("cond_"+c.id)?`<div class="ctrls ctrls-more"><span class="more-lab">More</span><button class="chip danger" data-action="removecond" data-ci="${ci}"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>Remove cardio</button></div>`:""}`:""}</div></div>`; }); }
@@ -3264,7 +3284,7 @@ function renderSwap(ex,idx,w){
     ? `<div class="hint" style="color:var(--cold);margin-bottom:8px">🚫 “${esc(ex.name)}” is banned from future workouts. Pick a replacement below (restore it anytime in Setup).</div>`
     : `<button class="btn ghost sm ban" data-action="ban" data-ex="${idx}" data-id="${ex.id}">🚫 Never recommend “${esc(ex.name)}” again</button>`;
   if(!cands.length) h+=`<div class="hint">No conflict-free alternatives for this slot with your current gear.</div>`;
-  else cands.forEach(c=>{ h+=`<div class="alt"><div class="an">${esc(c.ex.name)}<small>${(()=>{ const l=loggableFor(c.ex,ex), s0=workSets(l)[0], ld=s0&&parseFloat(s0.w)>0?s0.w+" lb":""; return esc(planLine(l)+(ld?" × "+ld:"")+(l.startHint?" (first time)":"")); })()}<br>${esc(c.why)}</small></div><button class="btn sm" data-action="dospwap" data-ex="${idx}" data-id="${c.ex.id}">Use</button></div>`; });
+  else cands.forEach(c=>{ h+=`<div class="alt"><div class="an">${esc(c.ex.name)}<small>${(()=>{ const c2=JSON.parse(JSON.stringify(w)); swapInto(c2,idx,c.ex,{}); const l=c2.exercises.find(x=>x.id===c.ex.id), s0=workSets(l)[0], ld=s0&&parseFloat(s0.w)>0?s0.w+" lb":""; return esc(planLine(l)+(ld?" × "+ld:"")+(l.startHint?" (first time)":"")); })()}<br>${esc(c.why)}</small></div><button class="btn sm" data-action="dospwap" data-ex="${idx}" data-id="${c.ex.id}">Use</button></div>`; });
   return h+`</div>`;
 }
 function ownedPlateSizes(){ const inv=plateInv(); return PLATE_SIZES.filter(p=>(inv[p]||0)>0); }
@@ -3356,18 +3376,19 @@ function renderLogEdit(){ const w=LOG_EDIT.w, m=document.getElementById("modal")
   let h=`<div class="mcard" style="max-height:92vh;overflow:auto"><div class="mh">Edit ${esc(w.focusName||"session")}, ${esc(shortDate(w.date))}</div>
     <div class="frow"><label>Minutes it took</label><input class="in" inputmode="numeric" data-le="min" value="${w.actualSec?Math.round(w.actualSec/60):""}" placeholder="${esc(w.duration||"")}" style="width:76px"></div>`;
   (w.exercises||[]).forEach((e,i)=>{ const u=e.metric==="time"?"sec":e.metric==="carry"?"steps":"reps"; h+=`<div class="eq-cat" style="margin:12px 0 4px">${esc(e.name)}</div>`+(e.sets||[]).map((s,j)=>`<div class="setrow"><span class="si">${s.drop?"▼":j+1}</span>${e.bandKind?`<span class="fld hint">${esc((bandById(e.bandKind,s.band)||{}).name||"band")}</span>`:inp(`e.${i}.${j}.w`,s.w,"lb")}${inp(`e.${i}.${j}.reps`,s.reps,u)}${tick(`e.${i}.${j}`,s.done)}</div>`).join(""); });
-  (w.conditioning||[]).forEach((c,i)=>{ h+=`<div class="eq-cat" style="margin:12px 0 4px">${esc(c.name)}</div>`+(c.sets||[]).map((s,j)=>`<div class="setrow" style="flex-wrap:wrap"><span class="si">${j+1}</span>${c.weighted?inp(`c.${i}.${j}.w`,s.w,"lb"):""}${(c.fields||[]).map((fl,k)=>inp(`c.${i}.${j}.v.${k}`,(s.vals||{})[fl.k],fl.l)).join("")}${tick(`c.${i}.${j}`,s.done)}</div>`).join(""); });
+  (w.conditioning||[]).forEach((c,i)=>{ h+=`<div class="eq-cat" style="margin:12px 0 4px">${esc(c.name)}</div>`+(c.sets||[]).map((s,j)=>`<div class="setrow" style="flex-wrap:wrap"><span class="si">${j+1}</span>${c.weighted?inp(`c.${i}.${j}.w`,s.w,"lb"):""}${(c.fields||[]).map((fl,k)=>inp(`c.${i}.${j}.v.${k}`,(s.vals||{})[fl.k],fl.l)).join("")}${s.result&&!(s.vals&&c.fields)?inp(`c.${i}.${j}.r`,s.result,"result"):""}${tick(`c.${i}.${j}`,s.done)}</div>`).join(""); });
   h+=`<div class="eq-cat" style="margin:12px 0 4px">Note</div><textarea class="in" data-le="note" rows="2" style="width:100%">${esc(w.note||"")}</textarea>
     <div class="row" style="gap:8px;margin-top:12px"><button class="btn primary sm" data-action="lesave">Save</button><button class="btn ghost sm" data-action="lecancel">Cancel</button><button class="btn danger sm" data-action="ledelete" style="margin-left:auto">Delete session…</button></div></div>`;
   m.innerHTML=h; }
 function logEditSet(k){ const p=String(k).split("."); const l=p[0]==="e"?LOG_EDIT.w.exercises:LOG_EDIT.w.conditioning; const x=l&&l[+p[1]]; return {x,s:x&&x.sets&&x.sets[+p[2]],p}; }
 function logEditInput(k,v){ if(!LOG_EDIT) return; const w=LOG_EDIT.w; if(k==="note"){ w.note=v; return; } if(k==="min"){ const n=parseFloat(v); if(n>0&&n<=600) w.actualSec=Math.round(n*60); else if(v.trim()==="") delete w.actualSec; return; }
-  const {x,s,p}=logEditSet(k); if(!s) return; if(p[3]==="v"){ const fl=(x.fields||[])[+p[4]]; if(fl){ if(!s.vals) s.vals={}; s.vals[fl.k]=v; } } else if(p[3]==="w"||p[3]==="reps") s[p[3]]=v; }
+  const {x,s,p}=logEditSet(k); if(!s) return; if(p[3]==="v"){ const fl=(x.fields||[])[+p[4]]; if(fl){ if(!s.vals) s.vals={}; s.vals[fl.k]=v; } } else if(p[3]==="r") s.result=v; else if(p[3]==="w"||p[3]==="reps") s[p[3]]=v; }
 function logEditSave(){ const i=STATE.workouts.findIndex(x=>x.id===LOG_EDIT.id); if(i<0) return false; const w=LOG_EDIT.w, was=STATE.workouts[i];
   // a corrected weight is what you really lifted, so an old "lighter day" mark on that set no longer applies
   (w.exercises||[]).forEach((e,a)=>(e.sets||[]).forEach((s,b)=>{ const o=((((was.exercises||[])[a])||{}).sets||[])[b]; if(o&&String(o.w)!==String(s.w)&&s.cutFrom!=null){ delete s.cutFrom; delete s.cutTo; delete s.cutNext; } }));
-  const nw=STATE.workouts.slice(); nw[i]=w; if(!lsSet("gym_workouts",nw)) return false; STATE.workouts=nw; delete w.prs; const prs=detectPRs(w); if(prs.length&&was.prs) w.prs=prs; pWo(); return true; }
-function deleteSession(id){ const nw=STATE.workouts.filter(x=>x.id!==id); if(nw.length===STATE.workouts.length) return false; STATE.settings.goneWorkouts=[...(Array.isArray(STATE.settings.goneWorkouts)?STATE.settings.goneWorkouts:[]).filter(x=>x!==id),id].slice(-300); STATE.workouts=nw; pSet(); pWo(); return true; }
+  w.edited=Date.now(); const nw=STATE.workouts.slice(); nw[i]=w; if(!lsSet("gym_workouts",nw)) return false; STATE.workouts=nw; delete w.prs; const prs=detectPRs(w); if(prs.length) w.prs=prs; bumpLog(); pSet(); pWo(); return true; }
+function bumpLog(){ STATE.settings.logRev=(+STATE.settings.logRev||0)+1; } // the plan on Train is rebuilt when the log was corrected
+function deleteSession(id){ const nw=STATE.workouts.filter(x=>x.id!==id); if(nw.length===STATE.workouts.length||!lsSet("gym_workouts",nw)) return false; bumpLog(); STATE.settings.goneWorkouts=[...(Array.isArray(STATE.settings.goneWorkouts)?STATE.settings.goneWorkouts:[]).filter(x=>x!==id),id].slice(-300); STATE.workouts=nw; pSet(); pWo(); return true; }
 function bucketOf(date,period){
   const d=new Date(date);
   if(period==="year") return {k:""+d.getFullYear(),label:""+d.getFullYear(),sort:d.getFullYear()};
@@ -3731,18 +3752,21 @@ const BANNED_EVER=["wide-grip pull-up","back extension","barbell floor press","l
 // either used or named, never dropped silently (that was the v47-v51 fault: weights, sets and reps ignored).
 const RX_FIELDS=["id","sets","reps","weight","pct","rest","rpe","tempo","note","why","alts"];
 function normRx(o,d){ const out={rx:{},bad:[],unused:[]}; if(o==null) return out; if(typeof o!=="object"||Array.isArray(o)){ out.bad.push("the plan for this lift isn't an object"); return out; }
-  const A={lb:"weight",lbs:"weight",load:"weight",weight_lb:"weight",weight_lbs:"weight",w:"weight",percent:"pct",rest_sec:"rest",restSec:"rest",effort:"rpe",notes:"note",reason:"why",alternates:"alts",alternatives:"alts",swap:"alts"}; const v={}; Object.keys(o).forEach(k=>{ const n=A[k]||k; if(RX_FIELDS.includes(n)){ if(v[n]===undefined) v[n]=o[k]; } else if(k!=="name") out.unused.push(k); });
-  const num=x=>typeof x==="number"?x:typeof x==="string"&&/^\s*\d+(\.\d+)?\s*(lbs?|s|sec|seconds)?\s*$/i.test(x)?parseFloat(x):NaN; const metric=d.metric||"reps", rx=out.rx;
+  const A={lb:"weight",lbs:"weight",load:"weight",weight_lb:"weight",weight_lbs:"weight",w:"weight",percent:"pct",rest_sec:"rest",restSec:"rest",effort:"rpe",notes:"note",reason:"why",alternates:"alts",alternatives:"alts",swap:"alts"}; const v={}; Object.keys(o).forEach(k=>{ const n=A[k]||k; if(RX_FIELDS.includes(n)){ if(v[n]==null) v[n]=o[k]; else if(o[k]!=null) out.unused.push(k); } else if(k!=="name") out.unused.push(k); });
+  const pick=(x,re)=>{ if(typeof x==="number") return x; const m=typeof x==="string"?x.trim().match(re):null; return m?parseFloat(m[1]):NaN; };
+  const lbs=x=>pick(x,/^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?|#)?\s*(?:(?:per|a|\/|in each)?\s*(?:hand|arm|dumbbell|db|each))?s?$/i), num=x=>pick(x,/^(\d+(?:\.\d+)?)\s*(?:sets?|x)?$/i);
+  const secs=x=>{ const t=typeof x==="string"?x.trim():x, c=typeof t==="string"&&t.match(/^(\d+):(\d\d)$/); if(c) return +c[1]*60+ +c[2]; const m=pick(t,/^(\d+(?:\.\d+)?)\s*(?:m|mins?|minutes?)$/i); return typeof t==="string"&&m>0?m*60:pick(t,/^(\d+(?:\.\d+)?)\s*(?:s|secs?|seconds?)?$/i); };
+  const effort=x=>{ const m=typeof x==="string"&&x.match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*$/); return m?(+m[1]+ +m[2])/2:num(typeof x==="string"?x.replace(/^\s*rpe\s*/i,""):x); }; const metric=d.metric||"reps", rx=out.rx;
   if(v.sets!=null){ const n=num(v.sets); if(Number.isInteger(n)&&n>=1&&n<=8) rx.sets=n; else out.bad.push("sets "+JSON.stringify(v.sets)+" (1–8)"); }
-  if(v.reps!=null){ const mx=metric==="time"?600:metric==="carry"?500:50; const one=x=>{ const t=String(x).trim().replace(/\s*(reps?|each|per side|\/\s*side|s|sec|seconds|steps)\s*$/i,""); const m=t.match(/^(\d+)(?:\s*(?:[–—-]|to)\s*(\d+))?$/); if(!m) return null; const a=+m[1], b=+(m[2]||m[1]); return a>=1&&b>=a&&b<=mx?[a,b]:null; };
+  if(v.reps!=null){ const mx=metric==="time"?600:metric==="carry"?500:50; const one=x=>{ const m=String(x).trim().match(/^(\d+)(?:\s*(?:[–—-]|to)\s*(\d+))?(?:\s*(?:reps?|each|per|a|\/|sides?|arms?|legs?|hands?|seconds?|secs?|steps?|s))*$/i); if(!m) return null; const a=+m[1], b=+(m[2]||m[1]); return a>=1&&b>=a&&b<=mx?[a,b]:null; };
     if(Array.isArray(v.reps)){ const l=v.reps.map(one); if(l.length&&l.length<=8&&l.every(Boolean)){ const lo=Math.min(...l.map(x=>x[0])), hi=Math.max(...l.map(x=>x[1])); rx.reps={text:lo===hi?String(lo):lo+"–"+hi,lo,hi,list:l.map(x=>x[1])}; if(!rx.sets&&v.sets==null) rx.sets=l.length; } else out.bad.push("reps "+JSON.stringify(v.reps)); }
     else { const r=one(v.reps); if(r) rx.reps={text:r[0]===r[1]?String(r[0]):r[0]+"–"+r[1],lo:r[0],hi:r[1]}; else out.bad.push("reps "+JSON.stringify(v.reps)); } }
   let wt=v.weight; if(typeof wt==="string"&&/^\s*\d+(\.\d+)?\s*%\s*$/.test(wt)){ if(v.pct==null) v.pct=parseFloat(wt); wt=null; } if(typeof wt==="string"&&/^\s*(bw|body\s*weight|none|-|)\s*$/i.test(wt)) wt=null; if(wt===0) wt=null;
-  if(wt!=null){ const l=(Array.isArray(wt)?wt:[wt]).map(num); const canLoad=!!implClass(d)||!!d.loadCap||isBarbellEx(d);
+  if(wt!=null){ const l=(Array.isArray(wt)?wt:[wt]).map(lbs); const canLoad=!!implClass(d)||!!d.loadCap||isBarbellEx(d);
     if(!l.length||l.length>8||l.some(x=>!(x>0&&x<=1000))) out.bad.push("weight "+JSON.stringify(wt)); else if(!canLoad) out.bad.push("weight "+l.join("/")+" lb (this lift isn't loaded with weight)"); else { rx.weight=l; if(Array.isArray(wt)&&!rx.sets&&v.sets==null) rx.sets=l.length; } }
   if(v.pct!=null&&!rx.weight){ const n=typeof v.pct==="string"?parseFloat(v.pct):v.pct; if(n>=30&&n<=100) rx.pct=Math.round(n); else out.bad.push("pct "+JSON.stringify(v.pct)+" (30–100)"); }
-  if(v.rest!=null){ const n=num(v.rest); if(n>=5&&n<=600) rx.rest=Math.round(n); else out.bad.push("rest "+JSON.stringify(v.rest)+" (seconds)"); }
-  if(v.rpe!=null){ const n=num(v.rpe); if(n>=5&&n<=10) rx.rpe=n; else out.bad.push("effort "+JSON.stringify(v.rpe)); }
+  if(v.rest!=null){ const n=secs(v.rest); if(n>=5&&n<=600) rx.rest=Math.round(n); else out.bad.push("rest "+JSON.stringify(v.rest)+" (seconds)"); }
+  if(v.rpe!=null){ const n=effort(v.rpe); if(n>=5&&n<=10) rx.rpe=n; else out.bad.push("effort "+JSON.stringify(v.rpe)); }
   if(v.tempo!=null){ if(typeof v.tempo==="string"||typeof v.tempo==="number") rx.tempo=noteText(String(v.tempo)).slice(0,20); else out.bad.push("tempo"); }
   { const n=noteText([v.why,v.note].filter(x=>typeof x==="string").join(" ")).slice(0,160); if(n) rx.note=n; }
   if(v.alts!=null){ const l=Array.isArray(v.alts)?v.alts:[v.alts]; const ok=l.filter(x=>typeof x==="string"&&x!==d.id&&usableEx(x)&&usableEx(x).type==="strength"&&!(STATE.settings.blocked||[]).includes(x)); const no=l.filter(x=>!ok.includes(x)); if(ok.length) rx.alts=ok.slice(0,5); if(no.length) out.bad.push("alternate"+(no.length===1?" ":"s ")+no.map(x=>String(x).slice(0,30)).join(", ")+" (unknown or banned)"); }
@@ -3751,7 +3775,8 @@ function normRx(o,d){ const out={rx:{},bad:[],unused:[]}; if(o==null) return out
 // your normal working weight for a lift right now: what the app would plan without the coach or a cut
 function lastWeightOf(d){ const p=lastSession(d.id); if(!p) return 0; return Math.max(0,...(p.sets||[]).filter(s=>!s.drop).map(s=>parseFloat(s.cutFrom!=null?(s.cutNext||s.cutFrom):s.w)||0)); }
 // "Trap-bar deadlift: 185 → 130 lb, 3 × 8" — how a lift reads in the import preview
-function rxLine(d,rx,base){ const l=buildLoggable(d,rx?{rx}:{}); const w=Math.max(0,...workSets(l).map(s=>parseFloat(s.w)||0)), was=base!=null?base:lastWeightOf(d); const all=[...new Set(workSets(l).map(s=>parseFloat(s.w)||0))].filter(x=>x>0);
+function rxLine(d,rx,base){ return liftLine(buildLoggable(d,rx?{rx}:{}),d,rx,base); }
+function liftLine(l,d,rx,base){ const w=Math.max(0,...workSets(l).map(s=>parseFloat(s.w)||0)), was=base!=null?base:lastWeightOf(d); const all=[...new Set(workSets(l).map(s=>parseFloat(s.w)||0))].filter(x=>x>0);
   const wt=w>0?(was>0&&was!==w?was+" → ":"")+(all.length>1?all.join("/"):w)+" lb, ":"";
   const asked=rx&&rx.weight?rx.weight.find((x,i)=>{ const s=workSets(l)[i]; return s&&Math.abs((parseFloat(s.w)||0)-x)>0.01; }):null;
   return exDisplayName(d)+": "+wt+planLine(l)+(asked!=null?" (coach asked for "+asked+" lb; nearest you can load)":"")+(rx&&rx.note?" — "+rx.note:""); }
@@ -3798,7 +3823,7 @@ function hasLoggedWork(cur){ return !!(cur&&((cur.exercises||[]).some(e=>e&&(e.s
 function loadTemplate(t){ const exercises=(t.items||[]).map(id=>{ const ex=exById(id); return ex&&!(STATE.settings.blocked||[]).includes(id)?buildLoggable(ex,t.rx&&t.rx[id]?{rx:t.rx[id]}:{}):null; }).filter(Boolean); const have=new Set(exercises.map(e=>e.id));
   const groups=(t.groups||[]).map(g=>({type:g.type,items:g.items.filter(id=>have.has(id))})).filter(g=>g.items.length); have.forEach(id=>{ if(!groups.some(g=>g.items.includes(id))) groups.push({type:"straight",items:[id]}); });
   const conditioning=(t.conds||[]).map(x=>{ if(x&&x.c){ const c=JSON.parse(JSON.stringify(x.c)); c.id="cc_"+Date.now()+"_"+(CARDIO_SEQ++)+"_"+Math.floor(Math.random()*999); const n=Number.isInteger(c.rounds)&&c.rounds>=1&&c.rounds<=30?c.rounds:condRounds(c.proto); c.sets=condBlockSets(c,n); return c; } const c=EXERCISES.find(e=>e.id===x); return c?buildCond(c,t.duration):null; }).filter(Boolean);
-  STATE.current=Object.assign({id:"w"+Date.now(),date:Date.now(),focus:t.focus,focusName:t.name,duration:t.duration,mode:t.mode,exercises,conditioning,groups,note:"",fromTpl:t.id,...(t.fromClaude?{fromClaude:true}:{})},t.cardio?{cardio:true,hardDay:!!t.hardDay}:{},t.metcon?{metcon:true}:{});
+  STATE.current=Object.assign({id:"w"+Date.now(),date:Date.now(),focus:LEGACY_FOCUS[t.focus]||t.focus,focusName:t.name,duration:t.duration,mode:t.mode,exercises,conditioning,groups,note:"",fromTpl:t.id,...(t.fromClaude?{fromClaude:true}:{})},t.cardio?{cardio:true,hardDay:!!t.hardDay}:{},t.metcon?{metcon:true}:{});
   normalizeGroupSets(STATE.current); pCur(); }
 // The session's focus when Claude leaves it out: the one machine all blocks use, else Metcon.
 function cardioFocusOf(specs){ const f=specs.map(sp=>{ const r=sp.c.requires||[]; return r.includes("echobike")?"bike":r.includes("skierg")?"ski":r.includes("sled")?"sledS":sp.c.id==="ruck"?"ruck":"metcon"; });
@@ -3933,7 +3958,7 @@ function returnErrors(a){ if(!a||typeof a!=="object") return ["not an object"]; 
   if(!Array.isArray(a.weeks)||a.weeks.length<1||a.weeks.length>12||a.weeks.some(x=>typeof x!=="number"||!(x>=30&&x<=100))) bad.push("weeks must be 1–12 percentages from 30 to 100, like [70,80,90]");
   if(a.sets!=null&&!(Number.isInteger(a.sets)&&a.sets>=1&&a.sets<=6)) bad.push("sets must be 1–6");
   return bad; }
-function readReturn(a){ const b={start:a.start==null?ymdOf(Date.now()):a.start,weeks:Array.isArray(a.weeks)?a.weeks.map(x=>typeof x==="string"?parseFloat(x):(x&&typeof x==="object"&&x.pct!=null)?+x.pct:x):a.weeks,sets:a.sets};
+function readReturn(a){ const b={start:a.start==null?ymdOf(Date.now()):a.start,weeks:Array.isArray(a.weeks)?a.weeks.map(x=>typeof x==="string"?parseFloat(x):(x&&typeof x==="object"&&x.pct!=null)?+x.pct:x):a.weeks,sets:typeof a.sets==="string"&&/^\s*\d+\s*(sets?)?\s*$/i.test(a.sets)?parseInt(a.sets,10):a.sets};
   const errs=returnErrors(b); if(!errs.length&&(parseYmd(b.start)<dayStart(Date.now())-14*DAY_MS||parseYmd(b.start)>dayStart(Date.now())+29*DAY_MS)) errs.push("start must be within 2 weeks back and 4 weeks ahead");
   return {errs,r:errs.length?null:{start:b.start,weeks:b.weeks.slice(),...(b.sets?{sets:b.sets}:{})}}; }
 function returnNow(now){ if(!STATE.settings) return null; const c=STATE.settings.coach, r=c&&c.ret; if(!r||returnErrors(r).length) return null;
@@ -4105,11 +4130,11 @@ function coachBrief(kind,opts){
 "     groups = the order; 1 id = normal sets, 2-3 ids = a superset or circuit. focus: "+COACH_FOCI.join(" | ")+". duration: 30 | 45 | 60. style (optional): circuits | normal.\n"+
 "     lifts (optional, per id) is what the workout card uses: sets 1-8; reps \"8\" or \"6-8\" (seconds or steps for timed and carried lifts; a list like [10,8,8] gives one per set); weight in lb (total on the bar including the bar, or per dumbbell; a list gives one per set) or pct (percent of my normal weight); rest in seconds; rpe; tempo; why (one short line I see on the card); alts (ids I should be offered first if I swap it). Leave a field out and the app plans it. A weight I can't load becomes the nearest one I can.\n"+
 "     A lighter weight here becomes the new starting point for that lift. For a temporary drop (after a break) send a return_plan too, and the app climbs back to my normal weights.\n"+
+"     Optional \"finisher\": cardio blocks (the same shape as in the cardio action below) done after the lifting, e.g. \"finisher\":[{\"id\":\"sled_sprint\",\"target\":\"6 lengths light and fast, walk back\",\"rounds\":6}]\n"+
 "     save:false loads it as today's workout (saved instead if I already logged sets today); save:true adds it to My Workouts.\n"+
 "  {\"do\":\"adjust\",\"lifts\":{\"bb_squat\":{\"weight\":115,\"sets\":2}},\"remove\":[\"lat_raise\"],\"add\":[{\"id\":\"db_row\",\"sets\":2,\"reps\":\"12\"}]}  (changes today's workout, also one I've already started: sets I ticked stay as they are)\n"+
 "  {\"do\":\"swap\",\"from\":\"bb_bench\",\"to\":\"db_bench\",\"for\":\"today\",\"sets\":3,\"reps\":\"8-10\",\"weight\":45,\"why\":\"...\"}  (for: today, or always = the app plans the new lift instead of the old one from now on; sets, reps, weight, pct are optional)\n"+
 "  {\"do\":\"return_plan\",\"start\":\""+ymdOf(now)+"\",\"weeks\":[70,80,90],\"sets\":2,\"why\":\"7 weeks off\"}  (coming back after a break: the percent of my normal weights for each week, applied to every weighted lift the app plans; sets = the most sets per lift, optional)  {\"do\":\"end_return\"}\n"+
-"     Optional \"finisher\": cardio blocks (the same shape as in the cardio action below) done after the lifting, e.g. \"finisher\":[{\"id\":\"sled_sprint\",\"target\":\"6 lengths light and fast, walk back\",\"rounds\":6}]\n"+
 "  {\"do\":\"ban\",\"ids\":[...]} (only if I ask; I alone can lift a ban)  {\"do\":\"pin\",\"ids\":[...]}  {\"do\":\"unpin\",\"ids\":[...]}\n"+
 "  {\"do\":\"prefer\",\"ids\":[...]} (comes up more)  {\"do\":\"avoid\",\"ids\":[...]} (comes up less)  {\"do\":\"neutral\",\"ids\":[...]}\n"+
 "  {\"do\":\"setting\",\"key\":\"<"+Object.keys(COACH_SETTINGS).join(" | ")+">\",\"value\":...}  (goal values: "+Object.keys(GOALS).join(", ")+")\n"+
@@ -4185,23 +4210,31 @@ function coachExtract(text){ const s=String(text||"");
   if(!body) return {error:"No ```rackroll block found in that text."};
   try{ const d=JSON.parse(body.trim()); if(!d||!Array.isArray(d.actions)) return {error:"The block has no \"actions\" list."}; return {data:d}; }
   catch(e){ return {error:"The block isn't valid JSON ("+e.message+")."}; } }
-// Today's workout as Apply should change it: the open one, or the Train card's plan (which then opens, not started)
-function todayTarget(){ if(!STATE.current){ const w=JSON.parse(JSON.stringify(todaysPlan())); w.id="w"+Date.now(); w.date=Date.now(); STATE.current=w; } return STATE.current; }
 // Give an exercise already in the workout a new plan; ticked sets stay exactly as they are
 function adjustLift(ce,d,r){ const merged=Object.assign({},carryRx(ce)||{},r); const nl=buildLoggable(d,{rx:merged}), work=workSets(ce), done=work.filter(s=>s.done), open=work.filter(s=>!s.done);
   const total=Math.max(done.length,r.sets||work.length), fresh=workSets(nl), out=done.slice();
   for(let i=done.length;i<total;i++){ const n=fresh[Math.min(i,fresh.length-1)]||{w:"",reps:""}, o=open[i-done.length]||work[work.length-1]; const x=Object.assign({},n,{done:false}); if(o&&!r.weight&&!r.pct){ x.w=o.w; ["cutFrom","cutTo","cutNext"].forEach(k=>{ if(o[k]!=null) x[k]=o[k]; else delete x[k]; }); } if(o&&!r.reps) x.reps=o.reps; if(o&&o.band&&!x.band) x.band=o.band; out.push(x); }
   ce.sets=out.concat(ce.sets.filter(s=>s.drop&&(s.done||!r.weight))); ce.scheme=out.length+" × "+(r.reps?String(nl.scheme).split("× ")[1]:String(ce.scheme||"").split("× ")[1]||String(nl.scheme).split("× ")[1]);
-  ce.rx=nl.rx; ce.coach=nl.coach; if(r.rest) ce.restSec=r.rest; if(r.weight||r.pct){ ce.fatigueCut=null; ce.startHint=null; ce.scaledFrom=null; delete ce.retCut; delete ce.deload; } }
+  ce.rx=nl.rx; ce.coach=coachText(d,nl.rx,ce.sets,String(ce.scheme).split("× ")[1]||"",!!ce.retCut&&!r.weight&&!r.pct); if(r.rest) ce.restSec=r.rest; if(r.weight||r.pct){ ce.fatigueCut=null; ce.startHint=null; ce.scaledFrom=null; delete ce.retCut; delete ce.deload; } }
 // The return plan in the preview, on your most used lifts: "Trap-bar deadlift: 185 → 130 lb"
 function returnExamples(r){ const n={}; STATE.workouts.filter(w=>w&&!w.ref).slice(0,20).forEach(w=>w.exercises.forEach(e=>{ if((e.sets||[]).some(s=>s.done&&parseFloat(s.w)>0)) n[e.id]=(n[e.id]||0)+1; }));
-  return Object.keys(n).map(exById).filter(d=>d&&!d.retired&&lastWeightOf(d)>0).sort((a,b)=>(b.role==="compound")-(a.role==="compound")||n[b.id]-n[a.id]).slice(0,5).map(d=>{ const w=lastWeightOf(d), nw=loadNear(d,w*r.weeks[0]/100,w); return exDisplayName(d)+": "+w+" → "+(nw||w)+" lb in week 1"; }); }
+  return Object.keys(n).map(exById).filter(d=>d&&!d.retired&&lastWeightOf(d)>0).sort((a,b)=>(b.role==="compound")-(a.role==="compound")||n[b.id]-n[a.id]).slice(0,5).map(d=>{ const c=coachSt(), was=c.ret; let nw=0; const w=lastWeightOf(d); c.ret=Object.assign({},r,{start:ymdOf(Date.now())}); try{ nw=Math.max(0,...workSets(buildLoggable(d,{})).map(s=>parseFloat(s.w)||0)); } finally{ c.ret=was; } return exDisplayName(d)+": "+w+" → "+(nw||w)+" lb in week 1"; }); }
 // Validate every action against the app's own data. Returns {changes:[{desc,apply}], skipped:[reason]}.
 // Nothing is changed here — apply() closures run only when the user taps Apply.
-function coachPlan(d){
-  const out={changes:[],skipped:[]}; const acts=(d.actions||[]).slice(0,50);
+// Today's part is worked out on a copy of your data with the reply's own changes already made, in the order
+// Apply uses, so the preview shows the real result and one outdated line can't stop the others (v52 review).
+function coachPlan(d,opts){ opts=opts||{}; const keep={settings:STATE.settings,templates:STATE.templates,current:STATE.current};
+  const acted=(d&&Array.isArray(d.actions)?d.actions:[]), wantsToday=acted.some(a=>a&&(a.do==="adjust"||a.do==="swap")); let base=null;
+  if(!STATE.current&&wantsToday&&!opts.noBase&&isLiftFocus(selectedFocus())){ const p=shownPlan(); if(p&&!p.cardio&&(p.exercises||[]).length) base=JSON.parse(JSON.stringify(p)); }
+  coachSt(); const cl=x=>x==null?x:JSON.parse(JSON.stringify(x)); let out;
+  try{ SIM_ON=true; STATE.settings=cl(keep.settings); STATE.templates=cl(keep.templates); STATE.current=cl(keep.current); out=coachPlanOn(d,base); }
+  finally{ STATE.settings=keep.settings; STATE.templates=keep.templates; STATE.current=keep.current; SIM_ON=false; mergeCustomExercises(); }
+  if(base&&!out.changes.some(c=>c.needsOpen)){ const o=coachPlan(d,{noBase:true}); o.skipped=out.skipped; return o; } // nothing changes today's plan, so it isn't opened
+  return out; }
+function coachPlanOn(d,base){
+  const out={changes:[],skipped:[],base}; const acts=(d.actions||[]).slice(0,50);
   if((d.actions||[]).length>50) out.skipped.push("Only the first 50 actions are used.");
-  const owned=ownedCaps(); const s=STATE.settings;
+  const owned=ownedCaps();
   const own=(o,k)=>typeof k==="string"&&Object.prototype.hasOwnProperty.call(o,k); // v48 (QA): "constructor"/"__proto__" are not settings, goals or foci
   const strId=x=>typeof x==="string"&&x.length>0&&x.length<=40;
   // v48 (QA): work out the library AS IT WILL BE after Apply, so the preview matches what
@@ -4222,16 +4255,16 @@ function coachPlan(d){
   // the session length a workout without "duration" will get, counting a baseDuration
   // change in this same reply (v47 previewed the old length next to "45 -> 60 min")
   const pendingBase=(acts.find(a=>a&&a.do==="setting"&&a.key==="baseDuration"&&COACH_SETTINGS.baseDuration.ok(a.value))||{}).value;
-  const durFor=f=>pendingBase||+s.baseDuration||45;
+  const durFor=f=>pendingBase||+STATE.settings.baseDuration||45;
   pendingCustom.forEach((def,id)=>{ const missing=def.requires.filter(c=>!owned.has(c));
     out.changes.push({kind:"custom",desc:(exById(id)?"Update":"Add")+" custom exercise "+def.name+(missing.length?" — needs gear you have switched off ("+missing.join(", ")+")":""),apply:()=>{
-      s.customExercises=(s.customExercises||[]).filter(x=>x.id!==id).concat([def]); }}); });
+      STATE.settings.customExercises=(STATE.settings.customExercises||[]).filter(x=>x.id!==id).concat([def]); }}); });
   removed.forEach(id=>{ const e=exById(id);
     out.changes.push({kind:"remove_custom",desc:"Remove custom exercise "+e.name+" (kept in your history)",apply:()=>{
       // retire, don't delete: logged sessions keep resolving it. Clear it from pins,
       // preferences, bans and saved workouts so nothing points at it any more.
-      s.customExercises=(s.customExercises||[]).map(x=>x.id===id?Object.assign({},x,{retired:true}):x);
-      s.pinned=(s.pinned||[]).filter(x=>x!==id); s.blocked=(s.blocked||[]).filter(x=>x!==id); if(s.recWeights) delete s.recWeights[id];
+      STATE.settings.customExercises=(STATE.settings.customExercises||[]).map(x=>x.id===id?Object.assign({},x,{retired:true}):x);
+      STATE.settings.pinned=(STATE.settings.pinned||[]).filter(x=>x!==id); STATE.settings.blocked=(STATE.settings.blocked||[]).filter(x=>x!==id); if(STATE.settings.recWeights) delete STATE.settings.recWeights[id];
       (STATE.templates||[]).forEach(t=>{ t.items=(t.items||[]).filter(x=>x!==id); t.groups=(t.groups||[]).map(g=>Object.assign({},g,{items:(g.items||[]).filter(x=>x!==id)})).filter(g=>g.items.length); }); }}); });
   // v49 coach memory. Removals are worked out first (and applied first, in coachApply), so a
   // reply that removes an old note and adds a new one works even when the notes are full.
@@ -4248,20 +4281,20 @@ function coachPlan(d){
   const loadSlot=a=>{ const second=a.save!==true&&!progress&&out.changes.some(c=>(c.kind==="workout"||c.kind==="cardio")&&c.load); const save=a.save===true||progress||second;
     return {save,why:progress&&a.save!==true?" (saved, not loaded: today's workout already has logged work)":second?" (saved: only one workout can be loaded)":(!save&&cur?" (replaces today's unfinished workout)":"")}; };
   // bans as they will be after this reply (a cardio drill banned or unbanned in the same reply)
-  const blockedNow=new Set(s.blocked||[]);
+  const blockedNow=new Set(STATE.settings.blocked||[]);
   acts.forEach(a=>{ if(a&&a.do==="ban"&&Array.isArray(a.ids)) a.ids.slice(0,200).forEach(id=>{ if(typeof id==="string"){ if(a.do==="ban") blockedNow.add(id); } }); }); // v52: only you can lift a ban (Setup); unban and pin from the coach no longer do
   // v52: every field the app can't use is named in the preview (weights, sets and reps used to be ignored silently)
   const unusedOf=(a,known,label)=>{ const u=Object.keys(a).filter(k=>!known.includes(k)); if(u.length) out.skipped.push(label+": the app can't use "+u.slice(0,8).map(k=>k.slice(0,30)).join(", ")+"."); };
   const rxOf=(o,d)=>{ const r=normRx(o,d); if(r.unused.length) out.skipped.push(exDisplayName(d)+": the app can't use "+r.unused.slice(0,8).map(k=>k.slice(0,30)).join(", ")+"."); if(r.bad.length) out.skipped.push(exDisplayName(d)+": can't use "+r.bad.join("; ")+"."); return r.rx; };
-  // The preview is worked out with this reply's own return plan, block and goal switched on, because Apply
-  // sets those first: the weights you see are the weights you get.
-  const pend=(()=>{ const now=Date.now(), r=acts.find(a=>a&&a.do==="return_plan"), e=acts.some(a=>a&&a.do==="end_return"), b=acts.find(a=>a&&a.do==="block"&&!coachBlockErrors(a,now).length), g=acts.find(a=>a&&a.do==="setting"&&a.key==="goal"&&COACH_SETTINGS.goal.ok(a.value)); const rp=r&&readReturn(r); return {ret:rp&&!rp.errs.length?rp.r:e?null:undefined,block:b?normBlock(b):undefined,goal:g?g.value:undefined}; })();
-  const asApplied=fn=>{ const c=coachSt(), o={ret:c.ret,block:c.block,goal:s.goal}; if(pend.ret!==undefined) c.ret=pend.ret; if(pend.block) c.block=Object.assign({t:0},pend.block); if(pend.goal) s.goal=pend.goal; try{ return fn(); } finally{ const x=coachSt(); x.ret=o.ret; x.block=o.block; s.goal=o.goal; } };
+  const label=c=>{ if(c.after){ c.desc=c.after(); delete c.after; } if(c.lines){ const l=c.lines(); c.lines=()=>l; } };
+  // one change to today: made on the copy straight away, so the next one is checked against the result
+  const put=(c,what)=>{ try{ c.apply(); label(c); out.changes.push(c); return true; }catch(err){ out.skipped.push(what+": couldn't be used ("+((err&&err.message)||err)+")."); return false; } };
   let retSeen=false; const loadsNew=acts.some(a=>a&&(a.do==="workout"||a.do==="cardio")&&a.save!==true);
   // today's workout: the one on screen, else the plan on the Train card
-  const target=()=>{ const w=STATE.current||(isLiftFocus(selectedFocus())?todaysPlan():null); if(!w||w.cardio){ out.skipped.push("Change today's workout: there is no lifting workout today."); return null; }
+  const target=()=>{ const w=STATE.current; if(!w||w.cardio){ out.skipped.push("Change today's workout: there is no lifting workout today."); return null; }
     if(loadsNew&&!progress){ out.skipped.push("Change today's workout: this reply also loads a new workout, which replaces it."); return null; } return w; };
-  acts.forEach(a=>{
+  const newRet=acts.some(a=>a&&a.do==="return_plan"&&!readReturn(a).errs.length);
+  const handle=a=>{
     if(!a||typeof a!=="object"){ out.skipped.push("An action that isn't an object."); return; }
     const kind=a.do;
     if(kind==="custom_exercise"||kind==="remove_custom"||kind==="note_remove") return;
@@ -4283,11 +4316,11 @@ function coachPlan(d){
     if(kind==="block"){ if(blockSeen){ out.skipped.push("Training block: only one per reply — the first one is used."); return; }
       const errs=coachBlockErrors(a,Date.now()); if(errs.length){ out.skipped.push("Training block: "+errs.join("; ")+"."); return; }
       blockSeen=true; const nb=normBlock(a); const cur=cst.block;
-      out.changes.push({kind:"block",desc:(cur?"Replace training block “"+cur.name+"” with “":"Start training block “")+nb.name+"”: "+nb.weeks+" weeks from "+shortDate(parseYmd(nb.start))+(nb.deload?", deload in week "+nb.deload:"")+(nb.reps?", reps "+blockRepsText(nb):"")+(nb.goal?" — "+nb.goal:""),apply:()=>{
+      out.changes.push({kind:"block",load0:true,desc:(cur?"Replace training block “"+cur.name+"” with “":"Start training block “")+nb.name+"”: "+nb.weeks+" weeks from "+shortDate(parseYmd(nb.start))+(nb.deload?", deload in week "+nb.deload:"")+(nb.reps?", reps "+blockRepsText(nb):"")+(nb.goal?" — "+nb.goal:""),apply:()=>{
         coachSt().block=Object.assign({},nb,{t:Date.now()}); }}); return; }
     if(kind==="end_block"){ if(!cst.block){ out.skipped.push("End block: no training block is running."); return; }
       if(blockSeen){ out.skipped.push("End block: this reply already starts a new block, which replaces it."); return; }
-      const nmB=cst.block.name; out.changes.push({kind:"end_block",desc:"End training block “"+nmB+"”",apply:()=>{ const cc=coachSt(); cc.block=null; cc.blockEnded=Date.now(); }}); return; }
+      const nmB=cst.block.name; out.changes.push({kind:"end_block",load0:true,desc:"End training block “"+nmB+"”",apply:()=>{ const cc=coachSt(); cc.block=null; cc.blockEnded=Date.now(); }}); return; }
     if(kind==="unban"){ out.skipped.push("Unban: only you can bring back a banned exercise (Setup → banned list)."); return; }
     if(["ban","pin","unpin","prefer","avoid","neutral"].includes(kind)){
       const one=a.ids!=null?a.ids:a.id!=null?a.id:a.exercises!=null?a.exercises:a.exercise; const raw=Array.isArray(one)?one:typeof one==="string"&&one?one.split(/\s*,\s*/):[]; // v52: "id" for one exercise used to be dropped without a word
@@ -4306,17 +4339,17 @@ function coachPlan(d){
       const label={ban:"Ban",pin:"Pin",unpin:"Unpin",prefer:"Show more often",avoid:"Show less often",neutral:"Back to normal frequency"}[kind];
       out.changes.push({kind,desc:label+": "+ok.map(nameOf).join(", "),apply:()=>{
         if(kind==="ban") ok.forEach(banEx);
-        if(kind==="pin") s.pinned=[...new Set([...(s.pinned||[]),...ok])];
-        if(kind==="unpin") s.pinned=(s.pinned||[]).filter(x=>!ok.includes(x));
-        if(kind==="prefer"||kind==="avoid"||kind==="neutral"){ if(!s.recWeights) s.recWeights={}; ok.forEach(id=>{ if(kind==="neutral") delete s.recWeights[id]; else s.recWeights[id]=kind==="prefer"?1:-1; }); } }});
+        if(kind==="pin") STATE.settings.pinned=[...new Set([...(STATE.settings.pinned||[]),...ok])];
+        if(kind==="unpin") STATE.settings.pinned=(STATE.settings.pinned||[]).filter(x=>!ok.includes(x));
+        if(kind==="prefer"||kind==="avoid"||kind==="neutral"){ if(!STATE.settings.recWeights) STATE.settings.recWeights={}; ok.forEach(id=>{ if(kind==="neutral") delete STATE.settings.recWeights[id]; else STATE.settings.recWeights[id]=kind==="prefer"?1:-1; }); } }});
       return; }
     if(kind==="setting"||kind==="plan") unusedOf(a,kind==="plan"?["do","day","am","pm","why","note"]:["do","key","value","why","note"],kind==="plan"?"Plan":"Setting");
     if(kind==="setting"){ const def=own(COACH_SETTINGS,a.key)?COACH_SETTINGS[a.key]:null; const v=a.value;
       if(!def){ out.skipped.push("Setting \""+String(a.key)+"\" can't be changed from Claude."); return; }
       if(!def.ok(v)){ out.skipped.push(def.label+": "+JSON.stringify(v)+" is out of range."); return; }
-      out.changes.push({kind,desc:def.label+": "+def.fmt(s[a.key])+" → "+def.fmt(v),apply:()=>{ s[a.key]=v;
-        if(a.key==="goal"){ s._modeSynced=0; reconcileMode(); }
-        if(a.key==="baseDuration"){ delete s._dur; delete s._durDay; } }}); return; }
+      out.changes.push({kind,load0:a.key==="goal",desc:def.label+": "+def.fmt(STATE.settings[a.key])+" → "+def.fmt(v),apply:()=>{ STATE.settings[a.key]=v;
+        if(a.key==="goal"){ STATE.settings._modeSynced=0; reconcileMode(); }
+        if(a.key==="baseDuration"){ delete STATE.settings._dur; delete STATE.settings._durDay; } }}); return; }
     if(kind==="plan"){ const di=COACH_DAYS.findIndex(x=>x.toLowerCase()===String(a.day||"").slice(0,3).toLowerCase());
       if(di<0){ out.skipped.push("Plan: unknown day \""+String(a.day)+"\"."); return; }
       const slots={}; let bad=false;
@@ -4325,24 +4358,25 @@ function coachPlan(d){
       if(!Object.keys(slots).length){ out.skipped.push("Plan "+COACH_DAYS[di]+": no am/pm given."); return; }
       const lbl=v=>v?FOCI[v].name:"nothing";
       out.changes.push({kind,desc:"Plan "+COACH_DAYS[di]+": "+Object.keys(slots).map(sl=>sl.toUpperCase()+" "+lbl(slots[sl])).join(", ")+(feat("planner")?"":" (turns the planner on)"),apply:()=>{
-        if(!s.plan) s.plan={}; if(!s.plan[di]||typeof s.plan[di]!=="object") s.plan[di]={};
-        Object.keys(slots).forEach(sl=>{ if(slots[sl]) s.plan[di][sl]=slots[sl]; else delete s.plan[di][sl]; });
-        if(!s.feat) s.feat={}; s.feat.planner=true; }}); return; }
+        if(!STATE.settings.plan) STATE.settings.plan={}; if(!STATE.settings.plan[di]||typeof STATE.settings.plan[di]!=="object") STATE.settings.plan[di]={};
+        Object.keys(slots).forEach(sl=>{ if(slots[sl]) STATE.settings.plan[di][sl]=slots[sl]; else delete STATE.settings.plan[di][sl]; });
+        if(!STATE.settings.feat) STATE.settings.feat={}; STATE.settings.feat.planner=true; }}); return; }
     if(kind==="workout"){
-      const focus=COACH_FOCI.includes(a.focus)?a.focus:null; if(!focus){ out.skipped.push("Workout: focus must be one of "+COACH_FOCI.join(", ")+"."); return; }
+      const fk=String(a.focus==null?"":a.focus).trim().toLowerCase().replace(/[\s_-]*(body|day)$/,""), focus=COACH_FOCI.includes(fk)?fk:fk==="legs"||fk==="leg"?"lower":null; if(!focus){ out.skipped.push("Workout: focus must be one of "+COACH_FOCI.join(", ")+"."); return; }
       unusedOf(a,["do","name","focus","duration","groups","exercises","lifts","finisher","save","style","note","why"],"Workout");
       const dur=[30,45,60].includes(a.duration)?a.duration:durFor(focus);
       if(a.duration!=null&&a.duration!==dur) out.skipped.push("Workout: duration must be 30, 45 or 60 — "+dur+" used.");
       // groups: ids, or objects with the lift's own plan. "exercises" (a flat list) = one group each.
-      const src=Array.isArray(a.groups)?a.groups:Array.isArray(a.exercises)?a.exercises:[]; const groups=src.map(g=>Array.isArray(g)?g:(g&&typeof g==="object"&&Array.isArray(g.items))?g.items:[g]).slice(0,20);
-      const lifts=a.lifts&&typeof a.lifts==="object"&&!Array.isArray(a.lifts)?a.lifts:{}; if(a.lifts!=null&&lifts!==a.lifts) out.skipped.push("Workout: lifts must be an object keyed by exercise id.");
-      const seen=new Set(), bad=[], noGear=[], condIds=[], ban=[], rxs={}; const cleanGroups=[];
-      groups.forEach(g=>{ const items=[]; g.slice(0,10).forEach(x=>{ const id=x&&typeof x==="object"&&!Array.isArray(x)?x.id:x; if(!exists(id)){ bad.push(String(id)); return; } if(seen.has(id)) return;
+      const src=Array.isArray(a.groups)?a.groups:Array.isArray(a.exercises)?a.exercises:[]; const groups=src.map(g=>Array.isArray(g)?g:(g&&typeof g==="object"&&Array.isArray(g.items))?g.items:[g]); if(groups.length>20) out.skipped.push("Workout: only the first 20 groups are used.");
+      const lifts=liftsOf(a.lifts); if(!lifts){ out.skipped.push("Workout: lifts must be an object keyed by exercise id."); return; }
+      const seen=new Set(), twice=[], bad=[], noGear=[], condIds=[], ban=[], rxs={}; const cleanGroups=[];
+      groups.slice(0,20).forEach(g=>{ const items=[]; g.forEach(x=>{ const id=x&&typeof x==="object"&&!Array.isArray(x)?x.id:x; if(!exists(id)){ bad.push(String(id)); return; } if(seen.has(id)){ twice.push(nameOf(id)); return; }
         const d=defOf(id); if(d.type!=="strength"){ condIds.push(nameOf(id)); return; } // v51 QA: a cardio drill in groups crashed Apply (all or nothing: the whole reply was lost)
         if(blockedNow.has(id)){ ban.push(nameOf(id)); return; }
         if(!exAvailable(d,owned)){ noGear.push(nameOf(id)); return; } seen.add(id); items.push(id);
         const r=rxOf(Object.assign({},own(lifts,id)?lifts[id]:{},x&&typeof x==="object"?x:{}),d); if(r) rxs[id]=r; });
-        if(items.length) cleanGroups.push(items.slice(0,4)); });
+        for(let q=0;q<items.length;q+=4) cleanGroups.push(items.slice(q,q+4)); }); // more than 4 in a row: the rest becomes the next circuit
+      if(twice.length) out.skipped.push("Workout: "+[...new Set(twice)].join(", ")+" is listed more than once — used the first time only.");
       Object.keys(lifts).forEach(id=>{ if(!seen.has(id)&&!bad.includes(id)) out.skipped.push("Workout: the plan for "+(exists(id)?nameOf(id):id.slice(0,40))+" isn't used — it isn't in the groups."); });
       if(bad.length) out.skipped.push("Workout: unknown exercise "+bad.slice(0,10).join(", ")+".");
       if(ban.length) out.skipped.push("Workout: left out "+ban.join(", ")+" — you banned "+(ban.length===1?"it":"them")+".");
@@ -4355,48 +4389,51 @@ function coachPlan(d){
       const n=finalGroups.reduce((x,g)=>x+g.length,0); const note=noteText([a.note,a.why].filter(x=>typeof x==="string").join(" ")).slice(0,300);
       const fin=coachCardioBlocks(a.finisher,"Workout "+name+" finisher",owned,blockedNow,out.skipped); // v51
       const sl=loadSlot(a);
-      out.changes.push({kind,load:!sl.save,desc:(sl.save?"Save to My Workouts":"Load as today's workout")+": "+name+" — "+n+" exercise"+(n===1?"":"s")+(fin.length?" + finisher: "+fin.map(cardioBlockDesc).join(", "):"")+", "+dur+" min"+sl.why,lines:()=>asApplied(()=>finalGroups.flat().map(id=>rxLine(defOf(id),rxs[id]))),apply:()=>{
+      put({kind,load:!sl.save,desc:(sl.save?"Save to My Workouts":"Load as today's workout")+": "+name+" — "+n+" exercise"+(n===1?"":"s")+(fin.length?" + finisher: "+fin.map(cardioBlockDesc).join(", "):"")+", "+dur+" min"+sl.why,lines:()=>finalGroups.flat().map(id=>{ const e=sl.save?null:STATE.current.exercises.find(x=>x.id===id); return e?liftLine(e,defOf(id),rxs[id]):rxLine(defOf(id),rxs[id]); }),apply:()=>{
         const tg=finalGroups.map(g=>({type:g.length===1?"straight":(g.length===2&&mode!=="circuit"?"superset":"circuit"),items:g.slice()}));
         const items=finalGroups.flat(); const blocks=fin.map(coachCondBlock);
         if(sl.save){ if(!STATE.templates) STATE.templates=[]; STATE.templates.unshift({id:"t"+Date.now()+Math.floor(Math.random()*1000),name,focus,focusName:name,duration:dur,mode,items,groups:tg,conds:blocks.map(c=>({c})),rx:rxs,fromClaude:true}); return; }
         const exercises=items.map(id=>{ const e=exById(id); return e?buildLoggable(e,rxs[id]?{rx:rxs[id]}:{}):null; }).filter(Boolean);
         if(exercises.length!==items.length) throw new Error("an exercise in Claude's workout is no longer in the library");
         STATE.current={id:"w"+Date.now(),date:Date.now(),focus,focusName:name,duration:dur,mode,exercises,conditioning:blocks.map(c=>Object.assign(c,{sets:condBlockSets(c,c.rounds)})),groups:tg,note:"",...(note?{coachNote:note}:{}),fromClaude:true};
-        normalizeGroupSets(STATE.current); }}); return; }
+        normalizeGroupSets(STATE.current); }},"Workout "+name); return; }
     // v52: change today's workout in place (also one that is already started: ticked sets are never touched)
     if(kind==="adjust"){ unusedOf(a,["do","lifts","remove","add","note","why"],"Change today's workout"); const w=target(); if(!w) return;
-      const lifts=a.lifts&&typeof a.lifts==="object"&&!Array.isArray(a.lifts)?a.lifts:{}; const rem=(Array.isArray(a.remove)?a.remove:[]).filter(x=>typeof x==="string"), add=Array.isArray(a.add)?a.add:[]; let any=false;
-      const inW=id=>w.exercises.find(e=>e.id===id);
+      const lifts=liftsOf(a.lifts)||{}; if(!liftsOf(a.lifts)) out.skipped.push("Change today's workout: lifts must be an object keyed by exercise id.");
+      const listOf=x=>x==null?[]:Array.isArray(x)?x:typeof x==="string"?x.split(/\s*,\s*/).filter(Boolean):[x]; const rem=listOf(a.remove).map(x=>String(x&&typeof x==="object"?x.id:x)), add=listOf(a.add); let any=false; if(add.length>10) out.skipped.push("Add: only the first 10 are used.");
+      const inW=id=>STATE.current.exercises.find(e=>e.id===id);
       Object.keys(lifts).slice(0,30).forEach(id=>{ const e=inW(id); if(!e){ out.skipped.push("Change today's workout: "+(exists(id)?nameOf(id):id.slice(0,40))+" isn't in it."); return; } const d=exById(id); const r=d&&rxOf(lifts[id],d); if(!r) return; any=true;
         const doneN=workSets(e).filter(s=>s.done).length, tot=workSets(e).length, was=Math.max(0,...workSets(e).filter(s=>!s.done).map(s=>parseFloat(s.w)||0));
         if(doneN===tot&&!(r.sets>tot)){ out.skipped.push(e.name+": every set is already ticked, so there is nothing left to change."); return; }
         if(r.sets&&r.sets<doneN) out.skipped.push(e.name+": you've already done "+doneN+" sets, so it can't go down to "+r.sets+".");
-        out.changes.push({kind,today:true,desc:"Today: "+asApplied(()=>{ const c=JSON.parse(JSON.stringify(e)); adjustLift(c,d,r); const w1=Math.max(0,...workSets(c).filter(x=>!x.done).map(x=>parseFloat(x.w)||0)); return e.name+": "+(w1>0?(was>0&&was!==w1?was+" → ":"")+w1+" lb, ":"")+planLine(c)+(r.note?" — "+r.note:""); })+(doneN?" (your "+doneN+" ticked set"+(doneN===1?"":"s")+" stay)":""),apply:()=>{ const cw=todayTarget(), ce=cw.exercises.find(x=>x.id===id); if(!ce) throw new Error("today's workout changed"); adjustLift(ce,d,r); }}); });
+        put({kind,today:true,needsOpen:true,after:()=>{ const c=inW(id), w1=Math.max(0,...workSets(c).filter(x=>!x.done).map(x=>parseFloat(x.w)||0)); const ask=r.weight?r.weight.find((x,i)=>{ const st=workSets(c)[i]; return st&&!st.done&&Math.abs((parseFloat(st.w)||0)-x)>0.01; }):null;
+          return "Today: "+e.name+": "+(w1>0?(was>0&&was!==w1?was+" → ":"")+w1+" lb, ":"")+planLine(c)+(ask!=null?" (coach asked for "+ask+" lb; nearest you can load)":"")+(r.note?" — "+r.note:"")+(doneN?" (your "+doneN+" ticked set"+(doneN===1?"":"s")+" stay)":""); },apply:()=>{ const ce=STATE.current.exercises.find(x=>x.id===id); if(!ce) throw new Error("today's workout changed"); adjustLift(ce,d,r); }},e.name); });
       rem.forEach(id=>{ const e=inW(id); if(!e){ out.skipped.push("Remove "+id.slice(0,40)+": it isn't in today's workout."); return; } any=true; const doneN=e.sets.filter(s=>s.done).length;
-        out.changes.push({kind,today:true,desc:"Today: remove "+e.name+(doneN?" (your "+doneN+" ticked set"+(doneN===1?"":"s")+" stay logged)":""),apply:()=>{ const cw=todayTarget(), k=cw.exercises.findIndex(x=>x.id===id); if(k<0) return; const ce=cw.exercises[k];
+        put({kind,today:true,needsOpen:true,desc:"Today: remove "+e.name+(doneN?" (your "+doneN+" ticked set"+(doneN===1?"":"s")+" stay logged)":""),apply:()=>{ const cw=STATE.current, k=cw.exercises.findIndex(x=>x.id===id); if(k<0) return; const ce=cw.exercises[k];
           if(ce.sets.some(s=>s.done)){ ce.sets=ce.sets.filter(s=>s.done); const g=cw.groups.find(x=>x.items.includes(id)); if(isRoundGroup(g)){ g.items=g.items.filter(x=>x!==id); if(g.items.length===1) g.type="straight"; cw.groups.push({type:"straight",items:[id]}); } return; }
-          cw.exercises.splice(k,1); cw.groups.forEach(g=>{ g.items=g.items.filter(x=>x!==id); if(g.items.length===1) g.type="straight"; }); cw.groups=cw.groups.filter(g=>g.items.length); }}); });
+          cw.exercises.splice(k,1); cw.groups.forEach(g=>{ g.items=g.items.filter(x=>x!==id); if(g.items.length===1) g.type="straight"; }); cw.groups=cw.groups.filter(g=>g.items.length); }},"Remove "+e.name); });
       add.slice(0,10).forEach(x=>{ const id=x&&typeof x==="object"?x.id:x; const d=exists(id)?defOf(id):null; if(!d||d.type!=="strength"){ out.skipped.push("Add: unknown exercise "+String(id).slice(0,40)+"."); return; } if(blockedNow.has(id)){ out.skipped.push("Add: "+nameOf(id)+" — you banned it."); return; } if(!exAvailable(d,owned)){ out.skipped.push("Add: no gear switched on for "+nameOf(id)+"."); return; } if(inW(id)){ out.skipped.push("Add: "+nameOf(id)+" is already in today's workout."); return; }
-        any=true; const r=x&&typeof x==="object"?rxOf(x,d):null; out.changes.push({kind,today:true,desc:"Today: add "+asApplied(()=>rxLine(d,r)),apply:()=>{ const cw=todayTarget(); if(cw.exercises.some(e=>e.id===id)) return; cw.exercises.push(buildLoggable(exById(id),r?{rx:r}:{})); cw.groups.push({type:"straight",items:[id]}); }}); });
+        any=true; const r=x&&typeof x==="object"?rxOf(x,d):null; put({kind,today:true,needsOpen:true,after:()=>"Today: add "+liftLine(inW(id),d,r),apply:()=>{ const cw=STATE.current; if(cw.exercises.some(e=>e.id===id)) return; cw.exercises.push(buildLoggable(exById(id),r?{rx:r}:{})); cw.groups.push({type:"straight",items:[id]}); }},"Add "+nameOf(id)); });
       if(!any) out.skipped.push("Change today's workout: nothing usable in it."); return; }
     // v52: swap one lift for another, today or from now on
     if(kind==="swap"){ const r0=Object.assign({},a); const from=r0.from, to=r0.to, scope=r0.for==null?"today":String(r0.for).toLowerCase(); ["do","from","to","for"].forEach(k=>delete r0[k]);
       if(!exists(from)&&!(typeof from==="string"&&exById(from))){ out.skipped.push("Swap: unknown exercise "+String(from).slice(0,40)+"."); return; } if(!exists(to)||defOf(to).type!=="strength"){ out.skipped.push("Swap: unknown exercise "+String(to).slice(0,40)+"."); return; }
       if(from===to){ out.skipped.push("Swap: "+nameOf(to)+" for itself."); return; } if(!["today","always","for good","good"].includes(scope)){ out.skipped.push("Swap: for must be today or always."); return; }
       if(blockedNow.has(to)){ out.skipped.push("Swap: "+nameOf(to)+" — you banned it."); return; } if(!exAvailable(defOf(to),owned)){ out.skipped.push("Swap: no gear switched on for "+nameOf(to)+"."); return; }
-      const d=defOf(to), r=rxOf(Object.assign({id:to},r0),d), good=scope!=="today", nmF=exDisplayName(exById(from)); const w=STATE.current||(good?null:target());
+      const d=defOf(to), r=rxOf(Object.assign({id:to},r0),d), good=scope!=="today", nmF=exDisplayName(exById(from)); const w=good?(loadsNew&&!progress?null:STATE.current):target(); if(!good&&!w) return;
       const inIt=w&&w.exercises.find(e=>e.id===from), dup=w&&w.exercises.some(e=>e.id===to);
       if(good&&isCustom(to)){ out.skipped.push("Swap for good: "+nameOf(to)+" is a custom exercise; the app plans only its own exercises."); return; }
       if(!good&&!inIt){ out.skipped.push("Swap: "+nmF+" isn't in today's workout."); return; } if(!good&&dup){ out.skipped.push("Swap: "+nameOf(to)+" is already in today's workout."); return; }
       const doneN=inIt?workSets(inIt).filter(s=>s.done).length:0; if(inIt&&doneN===workSets(inIt).length&&!good){ out.skipped.push("Swap: "+nmF+" is already finished today."); return; }
-      const nowToo=inIt&&!dup&&doneN<workSets(inIt).length; const eff=r||(nowToo?carryRx(inIt):null);
-      out.changes.push({kind,today:!good||!!nowToo,desc:(good?"From now on: ":"Today: ")+nmF+" → "+asApplied(()=>rxLine(d,eff))+(good?" (undo in Setup)":"")+(doneN?" (your "+doneN+" ticked set"+(doneN===1?"":"s")+" stay)":""),apply:()=>{
-        if(good){ if(!s.coachSwaps||typeof s.coachSwaps!=="object"||Array.isArray(s.coachSwaps)) s.coachSwaps={}; delete s.coachSwaps[to]; s.coachSwaps[from]=to; Object.keys(s.coachSwaps).forEach(k=>{ if(s.coachSwaps[k]===from) s.coachSwaps[k]=to; }); }
-        if(!good||nowToo){ const cw=good?STATE.current:todayTarget(); const k=cw.exercises.findIndex(e=>e.id===from); if(k<0) throw new Error("today's workout changed"); swapInto(cw,k,exById(to),{rx:r,reason:"coach"}); } }}); return; }
+      const nowToo=!!inIt&&!dup&&doneN<workSets(inIt).length, pin=good&&(STATE.settings.pinned||[]).includes(from);
+      if(good&&r&&(r.sets||r.reps||r.weight||r.pct)) out.skipped.push("Swap for good: the sets, reps and weight for "+nameOf(to)+(nowToo?" are used today only":" aren't used")+"; after that the app plans them from your log.");
+      put({kind,today:!good||nowToo,needsOpen:!good,after:()=>{ const e=nowToo?STATE.current.exercises.find(x=>x.id===to):null; return (good?"From now on: ":"Today: ")+nmF+" → "+(e?liftLine(e,d,r||e.rx):rxLine(d,null))+(good?" (undo in Setup)":"")+(pin?" (your pin moves to it)":"")+(doneN?" (your "+doneN+" ticked set"+(doneN===1?"":"s")+" stay)":""); },apply:()=>{
+        if(good){ if(!STATE.settings.coachSwaps||typeof STATE.settings.coachSwaps!=="object"||Array.isArray(STATE.settings.coachSwaps)) STATE.settings.coachSwaps={}; delete STATE.settings.coachSwaps[to]; STATE.settings.coachSwaps[from]=to; Object.keys(STATE.settings.coachSwaps).forEach(k=>{ if(STATE.settings.coachSwaps[k]===from) STATE.settings.coachSwaps[k]=to; }); if(pin) { STATE.settings.pinned=[...new Set(STATE.settings.pinned.map(x=>x===from?to:x))]; STATE.settings.swapPins=Object.assign({},STATE.settings.swapPins,{[from]:1}); } }
+        if(!good||nowToo){ const cw=STATE.current; const k=cw.exercises.findIndex(e=>e.id===from); if(k<0) throw new Error("today's workout changed"); swapInto(cw,k,exById(to),{rx:r,reason:"coach"}); } }},"Swap "+nmF); return; }
     if(kind==="return_plan"){ unusedOf(a,["do","start","weeks","sets","why","note"],"Return plan"); const {errs,r}=readReturn(a); if(errs.length){ out.skipped.push("Return plan: "+errs.join("; ")+"."); return; }
       if(retSeen){ out.skipped.push("Return plan: only one per reply — the first one is used."); return; } retSeen=true;
-      out.changes.push({kind,desc:"Coming back: "+returnText(r)+(noteText(a.why)?" — "+noteText(a.why).slice(0,120):""),lines:()=>returnExamples(r),apply:()=>{ coachSt().ret=Object.assign({t:Date.now()},r); }}); return; }
-    if(kind==="end_return"){ if(!cst.ret){ out.skipped.push("End return plan: none is running."); return; } out.changes.push({kind,desc:"End the return plan: back to your normal weights",apply:()=>{ const cc=coachSt(); cc.ret=null; cc.retEnded=Date.now(); }}); return; }
+      out.changes.push({kind,load0:true,desc:"Coming back: "+returnText(r)+(noteText(a.why)?" — "+noteText(a.why).slice(0,120):""),lines:()=>returnExamples(r),apply:()=>{ coachSt().ret=Object.assign({t:Date.now()},r); }}); return; }
+    if(kind==="end_return"){ if(!cst.ret){ out.skipped.push("End return plan: none is running."); return; } if(newRet){ out.skipped.push("End return plan: this reply already starts a new one, which replaces it."); return; } out.changes.push({kind,load0:true,desc:"End the return plan: back to your normal weights",apply:()=>{ const cc=coachSt(); cc.ret=null; cc.retEnded=Date.now(); }}); return; }
     // v51: a cardio / conditioning session Claude designs (loaded today or saved to My Workouts)
     if(kind==="cardio"){
       unusedOf(a,["do","name","focus","duration","hard","save","blocks","note","why"],"Cardio");
@@ -4409,25 +4446,43 @@ function coachPlan(d){
       if(dur==null){ dur=sumMin&&sumMin>=10&&sumMin<=90?sumMin:30; if(a.duration!=null) out.skipped.push("Cardio: duration must be 10–90 minutes — "+dur+" used."); } // v51 QA: the message named a number that wasn't used
       const hard=a.hard===true; const name=(typeof a.name==="string"&&noteText(a.name)?noteText(a.name):(FOCI[focus].name+" (Claude)")).slice(0,60);
       const sl=loadSlot(a); const mode=focus==="metcon"?"circuit":"strength";
-      out.changes.push({kind,load:!sl.save,desc:(sl.save?"Save to My Workouts":"Load as today's cardio")+": "+name+" — "+specs.map(cardioBlockDesc).join(", ")+" · "+dur+" min, "+(hard?"hard/intervals":"steady")+sl.why,apply:()=>{
+      put({kind,load:!sl.save,desc:(sl.save?"Save to My Workouts":"Load as today's cardio")+": "+name+" — "+specs.map(cardioBlockDesc).join(", ")+" · "+dur+" min, "+(hard?"hard/intervals":"steady")+sl.why,apply:()=>{
         const blocks=specs.map(coachCondBlock);
         if(sl.save){ if(!STATE.templates) STATE.templates=[]; STATE.templates.unshift({id:"t"+Date.now()+Math.floor(Math.random()*1000),name,focus,focusName:name,duration:dur,mode,items:[],groups:[],conds:blocks.map(c=>({c})),cardio:true,hardDay:hard,metcon:focus==="metcon",fromClaude:true}); return; }
-        STATE.current=Object.assign({id:"w"+Date.now(),date:Date.now(),focus,focusName:name,duration:dur,mode,cardio:true,hardDay:hard,exercises:[],conditioning:blocks.map(c=>Object.assign(c,{sets:condBlockSets(c,c.rounds)})),groups:[],note:"",fromClaude:true},focus==="metcon"?{metcon:true}:{}); }}); return; }
+        STATE.current=Object.assign({id:"w"+Date.now(),date:Date.now(),focus,focusName:name,duration:dur,mode,cardio:true,hardDay:hard,exercises:[],conditioning:blocks.map(c=>Object.assign(c,{sets:condBlockSets(c,c.rounds)})),groups:[],note:"",fromClaude:true},focus==="metcon"?{metcon:true}:{}); }},"Cardio "+name); return; }
     out.skipped.push("Unknown action \""+String(kind)+"\".");
-  });
+  };
+  const isLoad=a=>!!a&&(a.do==="workout"||a.do==="cardio"), isToday=a=>!!a&&(a.do==="adjust"||a.do==="swap");
+  acts.filter(a=>!isLoad(a)&&!isToday(a)).forEach(handle);
+  const moved=coachSettle(out); out.changes.forEach(label);
+  if(moved.length&&!loadsNew){ const c=out.changes.find(x=>x.load0); if(c&&cur){ const l=(c.lines?c.lines():[]).concat("In today's open workout:",moved); c.lines=()=>l; } }
+  acts.filter(isLoad).forEach(handle); acts.filter(isToday).forEach(handle);
   return out;
 }
+// "lifts" as an object keyed by id, or a list of {id, ...}; null = neither
+function liftsOf(x){ if(x==null) return {}; if(Array.isArray(x)){ const o={}; x.forEach(l=>{ if(l&&typeof l==="object"&&typeof l.id==="string"&&!hasOwnKey(o,l.id)) o[l.id]=l; }); return Object.keys(o).length?o:null; } return typeof x==="object"?x:null; }
+// Settings, notes, bans, plans: everything a reply changes before today's workout. Opens the plan on your Train
+// card when the reply changes it, and brings the lifts you haven't started in line with a new return plan or block.
+function coachSettle(plan){ const by=k=>plan.changes.filter(c=>c.kind===k), late=c=>c.kind==="workout"||c.kind==="cardio"||c.kind==="adjust"||c.kind==="swap"; const rest=plan.changes.filter(c=>!late(c)&&!["custom","remove_custom","note_remove"].includes(c.kind));
+  plan.changes.filter(c=>c.kind==="custom"||c.kind==="remove_custom").forEach(c=>c.apply()); mergeCustomExercises(); by("note_remove").forEach(c=>c.apply()); rest.forEach(c=>c.apply());
+  if(plan.base&&!STATE.current){ const w=JSON.parse(JSON.stringify(plan.base)); w.id="w"+Date.now(); w.date=Date.now(); STATE.current=w;
+    if(by("ban").length) w.exercises.slice().forEach(e=>{ if(!(STATE.settings.blocked||[]).includes(e.id)) return; const k=w.exercises.indexOf(e), c=swapCandidates(e,w)[0]; if(c) swapInto(w,k,c.ex,{reason:"banned"}); else { w.exercises.splice(k,1); w.groups.forEach(g=>{ g.items=g.items.filter(x=>x!==e.id); if(g.items.length===1) g.type="straight"; }); w.groups=w.groups.filter(g=>g.items.length); } }); }
+  return rest.some(c=>c.load0)&&STATE.current&&!STATE.current.cardio?replanLoads(STATE.current):[]; }
+// New weights for the lifts with nothing ticked and nothing typed in; the lifts, their order and any coach plan stay
+function replanLoads(w){ const top=e=>Math.max(0,...workSets(e).map(s=>parseFloat(s.w)||0)), lines=[];
+  w.exercises.forEach((e,i)=>{ const d=exById(e.id); if(!d||e.sets.some(s=>s.done||s._we||s._re)) return; const nl=buildLoggable(Object.assign({},d,{_tech:e.tech,_dropPct:e.dropPct}),e.rx?{rx:e.rx}:{});
+    const have=workSets(e).length, fresh=workSets(nl), n=nl.planSets===e.planSets?have:nl.planSets<e.planSets?Math.min(have,fresh.length):Math.max(have,fresh.length); const sets=[]; for(let k=0;k<n;k++) sets.push(Object.assign({},fresh[Math.min(k,fresh.length-1)]));
+    nl.sets=sets.concat(nl.sets.filter(s=>s.drop)); nl.scheme=String(nl.scheme).replace(/^\d+/,String(n)); if(e.roundOff) nl.roundOff=e.roundOff; if(e.band&&!nl.band) nl.band=e.band;
+    if(top(nl)!==top(e)||n!==have) lines.push(e.name+": "+(top(nl)>0?(top(nl)!==top(e)?top(e)+" → ":"")+top(nl)+" lb, ":"")+planLine(nl)); w.exercises[i]=nl; });
+  normalizeGroupSets(w); return lines; }
 // Apply a planned import — all or nothing. v48 (QA): v47 had no rollback, so one failing
 // change left earlier ones applied in memory (and saved by the next unrelated save).
 // Order: custom exercises (merged into the library) first, then the rest.
 function coachApply(plan){
   const snap=JSON.stringify({settings:STATE.settings,templates:STATE.templates||[],current:STATE.current||null});
   try{
-    plan.changes.filter(c=>c.kind==="custom"||c.kind==="remove_custom").forEach(c=>c.apply());
-    mergeCustomExercises();
-    plan.changes.filter(c=>c.kind==="note_remove").forEach(c=>c.apply());
-    const rest=plan.changes.filter(c=>c.kind!=="custom"&&c.kind!=="remove_custom"&&c.kind!=="note_remove"), late=c=>c.kind==="workout"||c.kind==="cardio"||c.today;
-    rest.filter(c=>!late(c)).forEach(c=>c.apply()); rest.filter(c=>late(c)&&!c.today).forEach(c=>c.apply()); rest.filter(c=>c.today).forEach(c=>c.apply()); // v52: a return plan or block in the same reply already counts for the weights
+    coachSettle(plan); const load=c=>c.kind==="workout"||c.kind==="cardio", today=c=>c.kind==="adjust"||c.kind==="swap";
+    plan.changes.filter(load).forEach(c=>c.apply()); plan.changes.filter(today).forEach(c=>c.apply()); // the same order the preview was worked out in
   }catch(err){ const b=JSON.parse(snap); STATE.settings=b.settings; STATE.templates=b.templates; STATE.current=b.current; mergeCustomExercises();
     return {ok:false,error:(err&&err.message)||String(err)}; }
   { const c=coachSt(); if(c.lastExport==="checkin") c.replyPending=0; else if(c.replyPending>0&&c.lastExport!=="debrief") c.replyPending=0; } // v52: importing any reply after the check-in clears the reminder. v50: the check-in's reply arrived — the Today "paste the reply" card goes away (v50 QA: not for a debrief or workout reply)
@@ -4472,14 +4527,14 @@ function buildPrint(w){
     const grouped=mem.length>1;
     const label=grouped?((grp.type==="superset"?"Superset ":"Circuit ")+String.fromCharCode(65+(gi++))):"Straight set";
     const maxSets=Math.max(...mem.map(e=>(e.sets||[]).filter(s=>!s.drop).length),1);
-    const cols=Math.min(Math.max(maxSets,1),8);
+    const cols=maxSets;
     let head=""; for(let i=0;i<cols;i++) head+=`<th class="c">Set ${i+1}</th>`;
     g+=`<div class="p-g"><div class="gh">${label}</div><table><tr><th>Exercise</th><th>Target</th>${head}</tr>`;
     mem.forEach(e=>{ const n=(e.sets||[]).filter(s=>!s.drop).length;
       const ps=(e.sets||[]).filter(s=>!s.drop); let cells=""; for(let i=0;i<cols;i++) cells+=`<td class="c">${i<n?(ps[i].done?esc((ps[i].w?ps[i].w+" × ":"")+(ps[i].reps||"✓")):"______"):""}</td>`; // v52: ticked sets print what you did
       g+=`<tr><td><strong>${esc(e.name)}</strong>${e.unilateral?" (per side)":""}</td><td>${esc(e.scheme)} · rest ${esc(e.rest)}</td>${cells}</tr>`; });
     g+=`</table></div>`; });
-  let cond=""; if(w.conditioning&&w.conditioning.length) cond=`<div class="p-cond"><h3>Conditioning</h3>${w.conditioning.map(c=>{ const ds=(c.sets||[]).filter(s=>s.done); return `<div><strong>${esc(c.name)}</strong> — ${esc(c.proto)}${ds.length?"<br>Done: "+ds.map(s=>esc([s.w?s.w+" lb":"",...Object.values(s.vals||{}).filter(Boolean)].filter(Boolean).join(" · ")||"✓")).join(", "):""}</div>`; }).join("")}</div>`;
+  let cond=""; if(w.conditioning&&w.conditioning.length) cond=`<div class="p-cond"><h3>Conditioning</h3>${w.conditioning.map(c=>{ const ds=(c.sets||[]).filter(s=>s.done); return `<div><strong>${esc(c.name)}</strong> — ${esc(c.proto)}${ds.length?"<br>Done: "+ds.map(s=>esc([s.w?s.w+" lb":"",...Object.values(s.vals||{}).filter(Boolean),s.vals&&c.fields?"":s.result||""].filter(Boolean).join(" · ")||"✓")).join(", "):""}</div>`; }).join("")}</div>`;
   const totSets=w.exercises.reduce((a,e)=>a+(e.sets||[]).filter(s=>!s.drop).length,0);
   const estM=Math.round((w.estSec||estimateSessionSec(w))/60);
   cond+=`<div class="p-cond" style="border:0;padding-top:4px"><div>${w.exercises.length} exercises · ${totSets} working sets · about ${estM} min including rest</div></div>`;
@@ -4512,13 +4567,22 @@ function openSync(){
   m.classList.add("show");
 }
 let IMPORT_NOTICE=""; // anything a merge had to leave out, added to the "Imported" toast (v49 QA: no silent drops)
-function importData(json){
+// All or nothing: a file that breaks half way, or a phone that is full, leaves everything as it was
+let IMPORT_ERR="";
+function importData(json){ IMPORT_ERR=""; const keys=["settings","workouts","equipment","templates","bw"]; const snap=JSON.stringify(keys.map(k=>STATE[k]==null?null:STATE[k]));
+  let ok=false; try{ ok=importInto(json); if(ok&&!["gym_workouts","gym_settings","gym_equipment"].every((k,i)=>lsSet(k,STATE[["workouts","settings","equipment"][i]]))){ ok=false; IMPORT_ERR="Your phone's storage for this app is full — nothing was imported"; } }catch(e){ ok=false; }
+  if(!ok){ const b=JSON.parse(snap); keys.forEach((k,i)=>{ if(b[i]!=null) STATE[k]=b[i]; }); mergeCustomExercises(); pWo(); pSet(); pEq(); pTpl(); pBW(); }
+  return ok; }
+function importInto(json){
   IMPORT_NOTICE=""; let d; try{ d=JSON.parse(json); }catch(e){ return false; }
   if(!d||typeof d!=="object"||Array.isArray(d)) return false;
   // v52: a file that isn't from this app says so instead of "Imported"
   const own=(o,ks)=>o&&typeof o==="object"&&!Array.isArray(o)&&ks.some(k=>Object.prototype.hasOwnProperty.call(o,k));
   if(!(Array.isArray(d.workouts)&&(!d.workouts.length||d.workouts.some(w=>own(w,["exercises","conditioning","focus"]))))&&!own(d.settings,Object.keys(STATE.settings).concat(["customExercises","plan","coach","goal","recWeights","exNotes"]))&&!(Array.isArray(d.equipment)&&d.equipment.some(e=>e&&e.id&&Array.isArray(e.caps)))) return false;
   if(d.settings&&typeof d.settings==="object") cleanNumSettings(d.settings);
+  // sessions deleted on the other device (or before the phone was replaced) stay deleted here too
+  if(d.settings&&Array.isArray(d.settings.goneWorkouts)) STATE.settings.goneWorkouts=[...new Set([...d.settings.goneWorkouts.filter(x=>typeof x==="string"),...(Array.isArray(STATE.settings.goneWorkouts)?STATE.settings.goneWorkouts:[])])].slice(-300);
+  bumpLog();
   if(Array.isArray(d.workouts)){
     // Restored backups can predate the legs_quad/legs_post -> lower merge; migrate on the
     // way in, same as boot() does for locally-stored history.
@@ -4527,10 +4591,14 @@ function importData(json){
   }
   if(d.settings&&typeof d.settings==="object"){
     if(!d.settings._prefsV52){ if(d.settings.plan) migratePlanFoci(d.settings.plan); migratePrefsV52(d.settings);
-      if(d.settings.weekNote&&!STATE.settings._prefsV52){ STATE.settings.weekNote=d.settings.weekNote; if(d.settings.planBeforeV52) STATE.settings.planBeforeV52=d.settings.planBeforeV52; } }
-    STATE.settings.pinned=[...new Set([...(STATE.settings.pinned||[]),...(d.settings.pinned||[])])];
-    STATE.settings.blocked=[...new Set([...(STATE.settings.blocked||[]),...(d.settings.blocked||[])])];
-    ["daysPerWeek","duration","baseDuration","mode","experience","goal","alarmVol","alarmSound","sledLane","bikeWork","bikeRest","skiWork","skiRest","barbellReloadSec","stationChangeSec","smithPref","hrMax","hrRest","autoBackup","keepAwake","lastBackupTs","lastRecapTs"].forEach(k=>{ if(d.settings[k]!=null) STATE.settings[k]=d.settings[k]; });
+      // v52 review: an old backup turned the week into Upper / Lower without a way back. If you chose your old
+      // week here it stays; otherwise the note with "Put my old week back" comes along.
+      const p0=d.settings.planBeforeV52; if(p0&&STATE.settings.weekUndone){ d.settings.plan=p0; }
+      else if(p0&&JSON.stringify(d.settings.plan)!==JSON.stringify(STATE.settings.plan)){ STATE.settings.weekNote="new"; STATE.settings.planBeforeV52=p0; } }
+    else ["weekNote","planBeforeV52","weekUndone"].forEach(k=>{ if(d.settings[k]!=null&&STATE.settings[k]==null) STATE.settings[k]=d.settings[k]; });
+    STATE.settings.pinned=[...new Set([...(STATE.settings.pinned||[]),...(Array.isArray(d.settings.pinned)?d.settings.pinned:[])])];
+    STATE.settings.blocked=[...new Set([...(STATE.settings.blocked||[]),...(Array.isArray(d.settings.blocked)?d.settings.blocked:[])])];
+    ["daysPerWeek","duration","baseDuration","mode","experience","goal","alarmVol","alarmSound","sledLane","bikeWork","bikeRest","skiWork","skiRest","barbellReloadSec","stationChangeSec","smithPref","hrMax","hrRest","autoBackup","keepAwake","lastBackupTs","lastRecapTs"].forEach(k=>{ if(k==="lastBackupTs"&&STATE.settings.lastBackupTs) return; /* the other device's backup isn't this one's */ if(d.settings[k]!=null) STATE.settings[k]=d.settings[k]; });
     if(d.settings.recWeights) STATE.settings.recWeights=Object.assign(STATE.settings.recWeights||{},d.settings.recWeights);
     if(d.settings.exNotes) STATE.settings.exNotes=Object.assign(STATE.settings.exNotes||{},d.settings.exNotes);
     if(d.settings.restOverrides) STATE.settings.restOverrides=Object.assign(STATE.settings.restOverrides||{},d.settings.restOverrides);
@@ -4567,10 +4635,10 @@ function importData(json){
       c.lastCheckin=Math.max(c.lastCheckin,past(b.lastCheckin)); c.lastSkip=Math.max(c.lastSkip,past(b.lastSkip));
       COACH_DROPPED=0; coachSt(); if(COACH_DROPPED) IMPORT_NOTICE=(IMPORT_NOTICE?IMPORT_NOTICE+". ":"")+COACH_DROPPED+" oldest coach note"+(COACH_DROPPED===1?"":"s")+" dropped (limit "+NOTE_KEEP+")"; } }
   }
-  if(Array.isArray(d.templates)&&d.templates.length){ const have=new Set((STATE.templates||[]).map(t=>t.id)); d.templates.forEach(t=>{ if(t&&t.id&&!have.has(t.id)) STATE.templates.push(t); }); pTpl(); }
+  if(Array.isArray(d.templates)&&d.templates.length){ d.templates=d.templates.filter(t=>t&&typeof t==="object"&&(t.items==null||Array.isArray(t.items))&&(t.groups==null||Array.isArray(t.groups))); const have=new Set((STATE.templates||[]).map(t=>t.id)); d.templates.forEach(t=>{ if(t&&t.id&&!have.has(t.id)) STATE.templates.push(t); }); pTpl(); }
   if(Array.isArray(d.bw)&&d.bw.length){ const seen=new Set((STATE.bw||[]).map(x=>x.t)); STATE.bw=[...(STATE.bw||[]),...d.bw.filter(x=>x&&x.t&&!seen.has(x.t))].sort((a,b)=>b.t-a.t); pBW(); }
   if(Array.isArray(d.equipment)){
-    const byId={}; d.equipment.forEach(e=>byId[e.id]=e);
+    const byId={}; d.equipment=d.equipment.filter(e=>e&&typeof e==="object"&&e.id); d.equipment.forEach(e=>byId[e.id]=e);
     STATE.equipment.forEach(e=>{ if(byId[e.id]){
       // Restoring a backup exported before the Smith was delivered (its own saved bar
       // still 33) must not clobber the current device's correct on=true/bar=35 — same
@@ -4592,7 +4660,7 @@ const pEq=()=>saveKey("gym_equipment",STATE.equipment), pSet=()=>saveKey("gym_se
 const LS_MIRROR={gym_equipment:"equipment",gym_settings:"settings",gym_workouts:"workouts",gym_current:"current",gym_templates:"templates",gym_bw:"bw"};
 function mirrorStorage(key,val){ const k=Object.prototype.hasOwnProperty.call(LS_MIRROR,key||"")?LS_MIRROR[key]:null; if(!k||val==null) return false; let v; try{ v=JSON.parse(val); }catch(e){ return false; } if(v==null&&k!=="current") return false;
   STATE[k]=v; if(k==="settings") mergeCustomExercises(); return true; }
-let _mirT=null; if(typeof window!=="undefined"&&window.addEventListener) window.addEventListener("storage",e=>{ if(mirrorStorage(e.key,e.newValue)){ clearTimeout(_mirT); _mirT=setTimeout(()=>{ if(!STATE.current){ stopWoTimer(); } render(); },150); } });
+let _mirT=null; if(typeof window!=="undefined"&&window.addEventListener) window.addEventListener("storage",e=>{ if(e.key===null){ location.reload(); return; } if(mirrorStorage(e.key,e.newValue)){ clearTimeout(_mirT); _mirT=setTimeout(()=>{ if(!STATE.current){ stopWoTimer(); } render(); },150); } });
 document.querySelector("nav").addEventListener("click",e=>{ const b=e.target.closest("button[data-tab]"); if(!b) return; STATE.tab=b.dataset.tab; render(); });
 
 let RD_LP={timer:null,fired:false};
@@ -4627,16 +4695,17 @@ view.addEventListener("click",e=>{
   if(STATE.current&&STATE.current.startedAt&&STATE.settings.keepAwake) requestWake();
 
   if(a==="generate"){ const w=STATE.current; if(!replaceOK(w,"a new one")) return;
-    const f0=selectedFocus(), same=w&&w.focus===f0; UI.openSwap.clear(); UI.openPlates.clear(); UI.openWarmup.clear(); UI.openDone.clear(); UI.openRounds.clear(); stopRest();
+    const f0=selectedFocus(), same=w&&w.focus===f0; UI.openSwap.clear(); UI.openPlates.clear(); UI.openWarmup.clear(); UI.openDone.clear(); UI.folded.clear(); UI.openRounds.clear(); stopRest();
     STATE.current=buildPlan(same?differentOpts(w):{}); UI.pickOpen=false; pCur(); render(); toast("Workout built"); return; }
-  if(a==="newplan"){ setPlan(buildPlan(differentOpts(todaysPlan()))); renderToday(); toast("Here's another one"); return; }
+  if(a==="newplan"){ setPlan(buildPlan(differentOpts(shownPlan()))); renderToday(); toast("Here's another one"); return; }
   if(a==="planall"){ UI.planAll=true; renderToday(); return; }
   if(a==="pickopen"){ UI.pickOpen=!UI.pickOpen; renderToday(); return; }
-  if(a==="openplan"||a==="startplan"){ const w=JSON.parse(JSON.stringify(todaysPlan())); w.id="w"+Date.now(); w.date=Date.now(); STATE.current=w; UI.pickOpen=false; UI.planAll=false; UI.openDone.clear(); UI.openRounds.clear();
+  if(a==="openplan"||a==="startplan"){ if(UI.shown&&dayStart(UI.shown.t)!==dayStart(Date.now())&&planKey()!==UI.shown.key){ renderToday(); toast("It's a new day — here is today's plan"); return; }
+    const w=JSON.parse(JSON.stringify(shownPlan())); w.id="w"+Date.now(); w.date=Date.now(); STATE.current=w; UI.pickOpen=false; UI.planAll=false; UI.openDone.clear(); UI.folded.clear(); UI.openRounds.clear();
     if(a==="startplan") startWorkoutNow(); pCur(); render(); return; }
   if(a==="weekok"){ STATE.settings.weekNote="done"; pSet(); renderToday(); return; }
-  if(a==="weekundo"){ if(STATE.settings.planBeforeV52) STATE.settings.plan=STATE.settings.planBeforeV52; delete STATE.settings.planBeforeV52; STATE.settings.weekNote="done"; pSet(); render(); toast("Your old week is back"); return; }
-  if(a==="exopen"){ const id=act.dataset.id; if(UI.openDone.has(id)) UI.openDone.delete(id); else UI.openDone.add(id); renderToday(); return; }
+  if(a==="weekundo"){ if(STATE.settings.planBeforeV52) STATE.settings.plan=STATE.settings.planBeforeV52; delete STATE.settings.planBeforeV52; STATE.settings.weekNote="done"; STATE.settings.weekUndone=true; pSet(); render(); toast("Your old week is back"); return; }
+  if(a==="exopen"){ const id=act.dataset.id; if(act.dataset.fold){ UI.folded.add(id); UI.openDone.delete(id); } else { UI.folded.delete(id); UI.openDone.add(id); } renderToday(); return; }
   if(a==="roundopen"){ const k=act.dataset.rk; if(UI.openRounds.has(k)) UI.openRounds.delete(k); else UI.openRounds.add(k); renderToday(); return; }
   if(a==="circsel"){ UI.circSel[act.dataset.key]=act.dataset.id; renderKeep(act); return; }
   if(a==="toggleset"){ const row=act.closest(".setrow"), w=STATE.current; const exi=+row.dataset.ex; const ex=w.exercises[exi]; const s=ex.sets[+row.dataset.set]; s.done=!s.done;
@@ -4644,7 +4713,7 @@ view.addEventListener("click",e=>{
     if(!s.done){ if(RT._sinceSet&&RT._sinceSet.exId===ex.id&&RT._sinceSet.setIdx===+row.dataset.set) RT._sinceSet=null; pCur(); renderKeep(act); return; }
     hrStampSet(s); RT._sinceSet={exId:ex.id,setIdx:+row.dataset.set,startedAt:Date.now()};
     const grp=w.groups.find(g=>g.items.includes(ex.id)); pCur();
-    if(isRoundGroup(grp)){ const rows=roundsOf(grp,w), k=rows.findIndex(r=>r.some(x=>x.s===s)); renderKeep(act); if(k>=0&&!s.drop&&roundDone(rows[k])) roundFinished(grp,k,rows.length); return; }
+    if(isRoundGroup(grp)){ const rows=roundsOf(grp,w), k=rows.findIndex(r=>r.some(x=>x.s===s)); renderKeep(act); if(k>=0&&roundDone(rows[k])) roundFinished(grp,k,rows.length); return; }
     renderKeep(act); restAfter(ex,grp); return; }
   if(a==="rdtoggle"){ UI.rdOpen=!UI.rdOpen; renderToday(); return; }
   if(a==="more"){ const id=act.dataset.id; if(UI.moreOpen.has(id)) UI.moreOpen.delete(id); else UI.moreOpen.add(id); renderToday(); return; }
@@ -4656,7 +4725,7 @@ view.addEventListener("click",e=>{
   if(a==="startwo"){ startWorkoutNow(); pCur(); renderToday(); return; }
   if(a==="connecthr"){ connectHR(); return; }
   if(a==="importfile"){ let inp=document.getElementById("fileIn"); if(!inp){ inp=document.createElement("input"); inp.type="file"; inp.accept="application/json,.json"; inp.id="fileIn"; inp.style.display="none"; document.body.appendChild(inp);
-      inp.addEventListener("change",()=>{ const f=inp.files&&inp.files[0]; if(!f){ return; } const rd=new FileReader(); rd.onload=()=>{ if(importData(String(rd.result))){ STATE.tab="log"; render(); toast("Imported & merged from file"+(IMPORT_NOTICE?" — "+IMPORT_NOTICE:"")); } else toast("Couldn’t read that file"); }; rd.readAsText(f); inp.value=""; }); }
+      inp.addEventListener("change",()=>{ const f=inp.files&&inp.files[0]; if(!f){ return; } const rd=new FileReader(); rd.onload=()=>{ if(importData(String(rd.result))){ STATE.tab="log"; render(); toast("Imported & merged from file"+(IMPORT_NOTICE?" — "+IMPORT_NOTICE:"")); } else toast(IMPORT_ERR||"Couldn’t read that file"); }; rd.readAsText(f); inp.value=""; }); }
     inp.click(); return; }
   if(a==="exhist"){ renderExHistModal(act.dataset.id); return; }
   if(a==="movegroup"){ const id=act.dataset.id; UI.moveGroupOpen=(UI.moveGroupOpen===id)?null:id; renderToday(); return; }
@@ -4664,7 +4733,7 @@ view.addEventListener("click",e=>{
     const srcId=act.dataset.id, target=act.dataset.target; const w=STATE.current; if(!w) return;
     const gi=w.groups.findIndex(gr=>gr.items.includes(srcId)); if(gi<0){ UI.moveGroupOpen=null; render(); return; }
     const g=w.groups[gi];
-    g.items=g.items.filter(id=>id!==srcId);
+    g.items=g.items.filter(id=>id!==srcId); const mv=w.exercises.find(e=>e.id===srcId); if(mv) delete mv.roundOff; if(g.items.length===1){ const o1=w.exercises.find(e=>e.id===g.items[0]); if(o1) delete o1.roundOff; }
     if(!g.items.length) w.groups.splice(gi,1);
     else if(g.items.length===1) g.type="straight"; // a "circuit"/"superset" of one doesn't mean anything
     if(target==="__standalone__"){
@@ -4672,7 +4741,7 @@ view.addEventListener("click",e=>{
     } else {
       const tgi=w.groups.findIndex(gr=>gr.items.includes(target));
       if(tgi<0){ w.groups.splice(Math.min(gi,w.groups.length),0,{type:"straight",items:[srcId]}); }
-      else { const tg=w.groups[tgi]; tg.items.push(srcId);
+      else { const tg=w.groups[tgi]; const rs=roundsOf(tg,w), r0=curRound(tg,w), past=r0<0?rs.length:r0; if(mv&&past){ const o=past-workSets(mv).filter(s=>s.done).length; if(o>0) mv.roundOff=o; } /* rounds already done stay done */ tg.items.push(srcId);
         if(tg.items.length===2) tg.type=(w.mode==="circuit")?"circuit":"superset"; }
     }
     UI.moveGroupOpen=null; pCur(); renderToday(); toast("Moved"); return;
@@ -4687,10 +4756,10 @@ view.addEventListener("click",e=>{
     render(); return; }
   // "Finish round": ticks what is left of THIS round only and starts the rest once
   if(a==="finishround"){ const w=STATE.current, g=w.groups[+act.dataset.gi]; if(!g) return; const rows=roundsOf(g,w), k=curRound(g,w); if(k<0) return;
-    stampRest(); rows[k].forEach(x=>{ if(!x.s.done&&!x.drop) { x.s.done=true; hrStampSet(x.s); } }); w._at=g.items[0]; const lx=rows[k].filter(x=>!x.drop).slice(-1)[0]; RT._sinceSet={exId:lx.e.id,setIdx:lx.si,startedAt:Date.now()};
+    stampRest(); const onlyDrops=rows[k].every(x=>x.s.done||x.drop); rows[k].forEach(x=>{ if(!x.s.done&&(!x.drop||onlyDrops)) { x.s.done=true; hrStampSet(x.s); } }); w._at=g.items[0]; const lx=rows[k].filter(x=>onlyDrops||!x.drop).slice(-1)[0]; RT._sinceSet={exId:lx.e.id,setIdx:lx.si,startedAt:Date.now()};
     pCur(); renderKeep(act); roundFinished(g,k,rows.length); return; }
   if(a==="reloadapp"){ toast("Fetching the latest…"); try{ if("serviceWorker" in navigator){ navigator.serviceWorker.getRegistrations().then(rs=>{ rs.forEach(r=>r.update()); setTimeout(()=>location.reload(),400); }).catch(()=>location.reload()); } else location.reload(); }catch(e){ location.reload(); } return; }
-  if(a==="ungroup"){ const gi=+act.dataset.gi; const g=STATE.current.groups[gi]; if(!g||g.items.length<2) return; const straight=g.items.map(id=>({type:"straight",items:[id]})); STATE.current.groups.splice(gi,1,...straight); pCur(); renderToday(); toast("Split up: do them one at a time"); return; }
+  if(a==="ungroup"){ const gi=+act.dataset.gi; const g=STATE.current.groups[gi]; if(!g||g.items.length<2) return; g.items.forEach(id=>{ const e=STATE.current.exercises.find(x=>x.id===id); if(e) delete e.roundOff; }); const straight=g.items.map(id=>({type:"straight",items:[id]})); STATE.current.groups.splice(gi,1,...straight); pCur(); renderToday(); toast("Split up: do them one at a time"); return; }
   if(a==="condstart"){ const c=STATE.current.conditioning[+act.dataset.ci]; c._running=true; c._lapStart=Date.now(); renderToday(); return; }
   if(a==="savetpl"){ if(!STATE.current) return; const name=(prompt("Name this workout:",STATE.current.focusName||"My Workout")||"").trim(); if(!name) return; const t={id:"t"+Date.now(),name,focus:STATE.current.focus,focusName:STATE.current.focusName,duration:STATE.current.duration,mode:STATE.current.mode,items:STATE.current.exercises.map(e=>e.id),groups:JSON.parse(JSON.stringify(STATE.current.groups||[])),conds:(STATE.current.conditioning||[]).map(c=>c.custom?{c:{id:c.id,base:c.base,custom:true,name:c.name,proto:c.proto,rounds:(c.sets||[]).length||c.rounds||undefined,estMin:c.estMin||null,muscles:c.muscles,weighted:c.weighted,loadCap:c.loadCap,fields:c.fields}}:c.id)}; if(STATE.current.cardio) Object.assign(t,{cardio:true,hardDay:!!STATE.current.hardDay},STATE.current.metcon?{metcon:true}:{}); if(!STATE.templates) STATE.templates=[]; STATE.templates.unshift(t); pTpl(); toast("Saved to My Workouts"); return; }
   if(a==="loadtpl"){ const t=(STATE.templates||[]).find(x=>x.id===act.dataset.id); if(!t) return;
@@ -4703,15 +4772,15 @@ view.addEventListener("click",e=>{
     if(s.done){ hrStampSet(s); RT._sinceSet={cond:true,ci:+row.dataset.ci,setIdx:+row.dataset.cset,startedAt:Date.now()}; }
     if(s.done&&c._running&&c._lapStart){ const lap=Math.round((Date.now()-c._lapStart)/1000); const tf=(c.fields||[]).find(f=>f.k==="time"); if(tf){ if(!s.vals) s.vals={}; if(!s.vals.time||!s._tt){ s.vals.time=fmt(lap); /* v52: the lap you just did replaces last time's prefilled time */ const ti=row.querySelector&&row.querySelector('input[data-cf="time"]'); if(ti) ti.value=s.vals.time; } } c._lapStart=Date.now(); }
     pCur();
-    if(s.done){ startRest(restForKey("cond_"+c.id,60),c.name+" rest","cond_"+c.id); } return; }
+    if(s.done){ const w=STATE.current, n=c.sets.length, k=c.sets.findIndex(x=>!x.done), nc=k>=0?c:(w.conditioning||[]).find(x=>(x.sets||[]).some(y=>!y.done)&&!x.done); const nk=nc?nc.sets.findIndex(x=>!x.done):-1; const nx=nc?{title:"Up next, "+(nk+1)+" of "+nc.sets.length,name:nc.name,load:nc.proto||""}:upNext(w,null); startRest(restForKey("cond_"+c.id,condRestSec(c)),c.name+" rest","cond_"+c.id,{next:nx,last:!nx,title:nx?"Rest":"All done"}); } return; }
   if(a==="condaddset"){ const c=STATE.current.conditioning[+act.dataset.ci]; if(!c.sets) c.sets=[]; const ns=mkCondSet(c.fields||[{k:"result",l:"Result"}]); ns.w=(c.sets[c.sets.length-1]||{}).w||""; c.sets.push(ns); syncIntervalProto(c); pCur(); renderToday(); return; }
-  if(a==="condrmset"){ const c=STATE.current.conditioning[+act.dataset.ci]; if(c.sets&&c.sets.length>1) c.sets.pop(); syncIntervalProto(c); pCur(); renderToday(); return; }
+  if(a==="condrmset"){ const c=STATE.current.conditioning[+act.dataset.ci]; if(c.sets&&c.sets.length>1){ if(c.sets[c.sets.length-1].done){ toast("That one is already ticked — untick it first"); return; } c.sets.pop(); } syncIntervalProto(c); pCur(); renderToday(); return; }
   if(a==="condswap"){ const c=STATE.current.conditioning[+act.dataset.ci]; if(UI.openCondSwap.has(c.id)) UI.openCondSwap.delete(c.id); else UI.openCondSwap.add(c.id); renderToday(); return; }
   if(a==="docondswap"){ const ci=+act.dataset.ci; const ex=EXERCISES.find(e=>e.id===act.dataset.id); if(ex){ if((STATE.current.conditioning[ci].sets||[]).some(s=>s.done)&&!confirm("Swap "+STATE.current.conditioning[ci].name+"? The laps you ticked are thrown away.")) return; UI.openCondSwap.delete(STATE.current.conditioning[ci].id); STATE.current.conditioning[ci]=buildCond(ex,STATE.current.duration); pCur(); renderToday(); } return; }
   if(a==="workt"){ startWork(act.dataset.name); return; }
   if(a==="addexpanel"){ UI.addExOpen=!UI.addExOpen; if(!UI.addExOpen) UI.addExQuery=""; renderToday(); return; }
   if(a==="addex"){ const ex=exById(act.dataset.id); if(ex&&!STATE.current.exercises.find(e=>e.id===ex.id)){ STATE.current.exercises.push(buildLoggable(ex)); STATE.current.groups.push({type:"straight",items:[ex.id]}); UI.addExOpen=false; UI.addExQuery=""; pCur(); renderToday(); toast(ex.name+" added"); } return; }
-  if(a==="removeex"){ const idx=+act.dataset.ex; const ex=STATE.current.exercises[idx]; if(!ex) return; const id=ex.id; STATE.current.exercises.splice(idx,1); STATE.current.groups.forEach(g=>{ g.items=g.items.filter(x=>x!==id); }); STATE.current.groups=STATE.current.groups.filter(g=>g.items.length); pCur(); renderToday(); return; }
+  if(a==="removeex"){ const idx=+act.dataset.ex; const ex=STATE.current.exercises[idx]; if(!ex) return; const id=ex.id; { const n=(ex.sets||[]).filter(s=>s.done).length; if(n&&!confirm("Remove "+ex.name+"? Its "+n+" ticked set"+(n===1?"":"s")+" will be thrown away.")) return; } STATE.current.exercises.splice(idx,1); STATE.current.groups.forEach(g=>{ g.items=g.items.filter(x=>x!==id); }); STATE.current.groups=STATE.current.groups.filter(g=>g.items.length); pCur(); renderToday(); return; }
   if(a==="addcardio"){ UI.cardioB={open:!UI.cardioB.open,machine:UI.cardioB.machine,movement:UI.cardioB.movement,mode:UI.cardioB.mode,p:UI.cardioB.p||{}}; renderToday(); return; }
   if(a==="cbmachine"){ UI.cardioB.machine=act.dataset.m; UI.cardioB.mode=null; UI.cardioB.p={}; renderToday(); return; }
   if(a==="cbmove"){ UI.cardioB.movement=act.dataset.mv; renderToday(); return; }
@@ -4719,7 +4788,7 @@ view.addEventListener("click",e=>{
   if(a==="cbwu"){ UI.cardioB.p.wu=act.dataset.u; renderToday(); return; }
   if(a==="cbclose"){ UI.cardioB.open=false; renderToday(); return; }
   if(a==="cbadd"){ const c=buildCustomCond(); if(!c){ toast("Pick a machine and a mode first"); return; } if(!STATE.current.conditioning) STATE.current.conditioning=[]; STATE.current.conditioning.push(c); UI.cardioB.open=false; UI.cardioB.mode=null; pCur(); renderToday(); toast(c.name+" added"); return; }
-  if(a==="removecond"){ const ci=+act.dataset.ci; if(STATE.current.conditioning) STATE.current.conditioning.splice(ci,1); pCur(); renderToday(); return; }
+  if(a==="removecond"){ const ci=+act.dataset.ci, c0=(STATE.current.conditioning||[])[ci]; if(c0&&(c0.done||(c0.sets||[]).some(s=>s.done))&&!confirm("Remove "+c0.name+"? What you ticked in it will be thrown away.")) return; if(STATE.current.conditioning) STATE.current.conditioning.splice(ci,1); pCur(); renderToday(); return; }
   if(a==="recmore"||a==="recless"){ const id=act.dataset.id; if(!STATE.settings.recWeights) STATE.settings.recWeights={}; const cur=STATE.settings.recWeights[id]||0; const want=a==="recmore"?1:-1; if(cur===want) delete STATE.settings.recWeights[id]; else STATE.settings.recWeights[id]=want; pSet(); (STATE.tab==="set"?renderSettings:renderToday)(); toast(a==="recmore"?"Will show up more often":"Will show up less often"); return; }
   if(a==="sect"){ const k=act.dataset.sect; if(UI.openSections.has(k)) UI.openSections.delete(k); else UI.openSections.add(k); renderSettings(); return; }
   if(a==="libopen"){ UI.libView=true; window.scrollTo(0,0); renderSettings(); return; }
@@ -4772,7 +4841,7 @@ view.addEventListener("click",e=>{
   if(a==="metro"){ ensureAudio(); if(METRO.ex===act.dataset.id){ metroStop(); } else { metroStop(); METRO.ex=act.dataset.id; METRO.beat=0; METRO.int=setInterval(metroTick,1000); setTimeout(()=>{ if(METRO.ex===act.dataset.id) metroStop(); },120000); } renderToday(); return; }
   if(a==="voicelog"){ const idx=+act.dataset.ex; const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR){ toast("Voice input isn’t available in this browser"); return; } try{ const r=new SR(); r.lang="en-US"; toast("Listening… say “185 for 8”"); r.onresult=ev=>{ const txt=ev.results[0][0].transcript; const p=parseVoiceSet(txt); if(!p){ toast("Didn’t catch that: “"+txt+"”"); return; } const ex=STATE.current.exercises[idx]; const si=ex.sets.findIndex(s=>!s.done&&!s.drop); if(si<0){ toast("All sets done"); return; } ex.sets[si].w=p.w; ex.sets[si].reps=p.reps; ex.sets[si]._we=true; ex.sets[si]._re=true; pCur(); renderToday(); toast("Set "+(si+1)+": "+p.w+"×"+p.reps); }; r.onerror=()=>toast("Voice input failed — type it instead"); r.start(); }catch(e){ toast("Voice input failed"); } return; }
   if(a==="gmove"){ const gi=+act.dataset.gi, dir=+act.dataset.dir; const gs=STATE.current.groups; const ni=gi+dir; if(ni<0||ni>=gs.length) return; const t=gs[gi]; gs[gi]=gs[ni]; gs[ni]=t; pCur(); renderToday(); try{ const b=view.querySelector('.gmove[data-gi="'+ni+'"][data-dir="'+dir+'"]'); if(b) b.scrollIntoView({block:"center"}); }catch(err){} return; }
-  if(a==="budget"){ if(!STATE.current) return; const v=prompt("Minutes you have left:","25"); const mins=Math.max(3,+v||0); if(!v||!mins) return;
+  if(a==="budget"){ if(!STATE.current) return; const v=prompt("Minutes you have left:","25"); if(v==null) return; const m0=parseFloat(v); if(!(m0>0)){ toast("Type the minutes as a number, like 25"); return; } const mins=Math.max(3,m0);
     const exOf=id=>STATE.current.exercises.find(e=>e.id===id);
     // units = groups (a round trims every member together) + straight exercises
     const units=[]; (STATE.current.groups||[]).forEach(g=>{ const mem=g.items.map(exOf).filter(Boolean); if(!mem.length) return;
@@ -4784,20 +4853,21 @@ view.addEventListener("click",e=>{
       t.mem.forEach(e=>{ const work=e.sets.filter(s=>!s.drop); for(let j=work.length-1;j>=0;j--){ if(!work[j].done){ e.sets.splice(e.sets.indexOf(work[j]),1); cut++; break; } } });
       t.undone--; }
     pCur(); renderToday(); toast(cut?("Trimmed "+cut+" sets to fit ~"+mins+" min"):"Already fits — go"); return; }
-  if(a==="dospwap"){ const idx=+act.dataset.ex; const ne=exById(act.dataset.id), old=STATE.current.exercises[idx]; if(!ne||!old) return; const kept=workSets(old).filter(s=>s.done).length; UI.openSwap.delete(old.id);
+  if(a==="dospwap"){ const idx=+act.dataset.ex; const ne=exById(act.dataset.id), old=STATE.current.exercises[idx]; if(!ne||!old) return; const kept=old.sets.filter(s=>s.done).length; UI.openSwap.delete(old.id);
     const nl=swapInto(STATE.current,idx,ne); pCur(); renderToday(); toast(nl.name+" is in"+(kept?" — your "+kept+" ticked set"+(kept===1?"":"s")+" of "+old.name+" stay logged":"")); return; }
   if(a==="ban"){ const id=act.dataset.id; banEx(id); pSet();
     UI.openSwap.add(id); renderToday(); toast("Banned — pick a replacement below"); return; }
   if(a==="finish"){ if(!STATE.current) return; const any=STATE.current.exercises.some(e=>e.sets.some(s=>s.done))||(STATE.current.conditioning||[]).some(c=>(c.sets&&c.sets.some(s=>s.done))||c.done); if(!any){ toast("Mark a set or a conditioning drill done first"); return; }
+    let lateEnd=0; // finished days later: logged on the day you trained
     if(STATE.current.startedAt){ const el=Math.round((Date.now()-STATE.current.startedAt)/1000), plan=(+STATE.current.duration||45)*60;
       // v52: finishing hours later used to log the whole gap as the workout's length
-      if(el>plan*2+1800){ const v=prompt("This workout was started "+fmtSmartTime(el)+" ago. How many minutes did it really take?",String(STATE.current.duration||45)); if(v==null) return; const m=parseFloat(v); STATE.current.actualSec=m>0&&m<600?Math.round(m*60):plan; }
+      if(el>plan*2+1800){ const v=prompt("This workout was started "+fmtSmartTime(el)+" ago. How many minutes did it really take?",String(STATE.current.duration||45)); if(v==null) return; const m=parseFloat(v); STATE.current.actualSec=m>0&&m<600?Math.round(m*60):plan; lateEnd=Math.min(Date.now(),STATE.current.startedAt+STATE.current.actualSec*1000); }
       else STATE.current.actualSec=el; }
     { const hs=STATE.current.hrStats; if(hs&&hs.n){ STATE.current.hrAvg=Math.round(hs.sum/hs.n); STATE.current.hrMax=hs.max; } else if(HR.readings.length){ STATE.current.hrAvg=Math.round(HR.readings.reduce((a,b)=>a+b,0)/HR.readings.length); STATE.current.hrMax=Math.max(...HR.readings); } delete STATE.current.hrStats; } HR.readings=[]; HR._lastP=0;
-    STATE.current.date=Date.now(); const prs=detectPRs(STATE.current); if(prs.length) STATE.current.prs=prs; STATE.current.exercises.forEach(e=>{ delete e._prev; delete e._dropManual; }); delete STATE.current._at;
+    STATE.current.date=lateEnd||Date.now(); const prs=detectPRs(STATE.current); if(prs.length) STATE.current.prs=prs; STATE.current.exercises.forEach(e=>{ delete e._prev; delete e._dropManual; }); delete STATE.current._at;
     // the log is written first; if the phone has no room, the workout stays on screen instead of vanishing
-    { const nw=[STATE.current].concat(STATE.workouts); if(!lsSet("gym_workouts",nw)){ alert("Your phone's storage for this app is full, so this workout could NOT be saved to the log. It is still here. Make a backup in Setup, free some space, then tap Finish again."); return; } STATE.workouts=nw; }
-    UI.debriefFor=STATE.current.id; STATE.current=null; clearPicks(); UI.plateW={}; UI.openSwap.clear(); UI.openPlates.clear(); UI.openWarmup.clear(); UI.openDone.clear(); UI.openRounds.clear();
+    { const nw=[STATE.current].concat(STATE.workouts); if(lateEnd) nw.sort((a,b)=>(b.date||0)-(a.date||0)); if(!lsSet("gym_workouts",nw)){ alert("Your phone's storage for this app is full, so this workout could NOT be saved to the log. It is still here. Make a backup in Setup, free some space, then tap Finish again."); return; } STATE.workouts=nw; }
+    UI.debriefFor=STATE.current.id; STATE.current=null; clearPicks(); UI.plateW={}; UI.openSwap.clear(); UI.openPlates.clear(); UI.openWarmup.clear(); UI.openDone.clear(); UI.folded.clear(); UI.openRounds.clear();
     pWo(); pCur(); pSet(); stopRest(); stopWoTimer(); releaseWake(); STATE.tab="log"; render(); toast(prs.length?`🏆 ${prs.length} PR${prs.length>1?"s":""}! ${prs[0].name} ${prs[0].w}×${prs[0].reps}`:"Logged — nice work"); if(prs.length&&feat("confetti")) fireConfetti();
     { const ab=STATE.settings.autoBackup||"off"; if(ab!=="off") doBackup({mode:ab==="download"?"download":undefined,silent:true}); }
     return; }
@@ -4826,14 +4896,14 @@ view.addEventListener("click",e=>{
   if(a==="coachdebrief"){ const w=STATE.workouts.filter(x=>!x.ref)[+act.dataset.i]; if(w) coachExport("debrief",{w}); return; }
   if(a==="coachdebriefx"){ UI.debriefFor=null; renderLog(); return; }
   if(a==="coachnoterm"){ const c=coachSt(); const n=c.notes.find(x=>x.id===act.dataset.id); if(!n||!confirm("Remove this coach note?\n\n“"+n.text+"”")) return; c.notes=c.notes.filter(x=>x.id!==n.id); c.gone.push(n.id); pSet(); renderSettings(); return; }
-  if(a==="unswap"){ if(STATE.settings.coachSwaps) delete STATE.settings.coachSwaps[act.dataset.id]; pSet(); renderSettings(); toast("Undone"); return; }
+  if(a==="unswap"){ if(STATE.settings.coachSwaps){ const to=STATE.settings.coachSwaps[act.dataset.id]; if((STATE.settings.swapPins||{})[act.dataset.id]&&(STATE.settings.pinned||[]).includes(to)) STATE.settings.pinned=[...new Set(STATE.settings.pinned.map(x=>x===to?act.dataset.id:x))]; delete STATE.settings.coachSwaps[act.dataset.id]; if(STATE.settings.swapPins) delete STATE.settings.swapPins[act.dataset.id]; } pSet(); renderSettings(); toast("Undone"); return; }
   if(a==="coachretend"){ const c=coachSt(); if(!c.ret||!confirm("End the return plan? The next workouts use your normal weights again.")) return; c.ret=null; c.retEnded=Date.now(); pSet(); render(); toast("Return plan ended"); return; }
   if(a==="coachblockend"){ const c=coachSt(); if(!c.block||!confirm("End the training block “"+c.block.name+"”?")) return; c.block=null; c.blockEnded=Date.now(); pSet(); renderSettings(); toast("Block ended"); return; }
   if(a==="coachimport"){ openCoachImport(); return; }
   if(a==="pickfolder"){ (async()=>{ if(!hasFolderPicker()){ toast("Your browser can’t pick folders yet"); return; } try{ const h=await window.showDirectoryPicker({mode:"readwrite",id:"rrbackup"}); await idbHandle("put",h); STATE.settings.backupFolder=h.name||"folder"; pSet(); renderSettings(); toast("Backups will save to "+(h.name||"that folder")); }catch(e){} })(); return; }
   if(a==="clearfolder"){ (async()=>{ try{ await idbHandle("del"); }catch(e){} STATE.settings.backupFolder=null; pSet(); renderSettings(); toast("Folder cleared"); })(); return; }
   if(a==="exportcsv"){ const rows=[["date","session","exercise","set","weight","band","reps","done","rpe"]]; STATE.workouts.filter(w=>!w.ref).forEach(w=>{ const dt=ymdOf(w.date); /* v52: your local day (was UTC: evening sessions landed on the next day) */ (w.exercises||[]).forEach(e=>{ (e.sets||[]).forEach((s,i)=>{ const bnd=s.band?(bandById(e.bandKind,s.band)||{}).name||"":""; rows.push([dt,w.focusName||w.focus||"",e.name,i+1,s.w||"",bnd,s.reps||"",s.done?"yes":"no",e.rpe||""]); }); });
-      (w.conditioning||[]).forEach(c=>{ (c.sets||[]).forEach((s,i)=>{ const vv=s.vals||{}; const summary=Object.keys(vv).map(k=>{ const v=vv[k]; if(v===""||v==null) return null; const fl=(c.fields||[]).find(x=>x.k===k); return ({time:"time "+v,dist:"dist "+v,cals:v+" cal",reps:v+" reps",steps:v+" steps",level:"lvl "+v})[k]||((fl&&fl.l)||k)+" "+v; }).filter(Boolean).join(" · ");
+      (w.conditioning||[]).forEach(c=>{ (c.sets||[]).forEach((s,i)=>{ const vv=s.vals||{}; const summary=Object.keys(vv).map(k=>{ const v=vv[k]; if(v===""||v==null) return null; const fl=(c.fields||[]).find(x=>x.k===k); return ({time:"time "+v,dist:"dist "+v,cals:v+" cal",reps:v+" reps",steps:v+" steps",level:"lvl "+v})[k]||((fl&&fl.l)||k)+" "+v; }).concat(s.vals&&c.fields?[]:[s.result]).filter(Boolean).join(" · ");
         rows.push([dt,w.focusName||w.focus||"",c.name+(c.proto?" — "+c.proto:""),i+1,s.w||"","",summary,s.done?"yes":"no",""]); }); }); }); const csv=rows.map(r=>r.map(c=>{ c=String(c); return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c; }).join(",")).join("\n"); const blob=new Blob([csv],{type:"text/csv"}); const url=URL.createObjectURL(blob); const link=document.createElement("a"); link.href=url; link.download="rack-and-roll-log.csv"; link.click(); URL.revokeObjectURL(url); toast("CSV exported"); return; }
   if(a==="togglewake"){ STATE.settings.keepAwake=!STATE.settings.keepAwake; pSet(); if(STATE.settings.keepAwake&&STATE.current&&STATE.current.startedAt) requestWake(); else releaseWake(); renderSettings(); return; }
   if(a==="testalarm"){ ensureAudio(); beep(); if(navigator.vibrate) navigator.vibrate([500,140,500,140,500]); return; }

@@ -15,14 +15,15 @@ self.addEventListener('message', e => { if (e.data === 'skipWaiting') self.skipW
 const NET_TIMEOUT_MS = 1500;
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  const page = e.request.mode === 'navigate' && /^[^?#]*\/(index\.html)?([?#]|$)/.test(e.request.url); // "./?focus=upper" (a shortcut) is the same page as "./"
   const network = fetch(e.request).then(resp => {
     // v52: only a good answer replaces the offline copy (an error page used to be saved as the app)
-    if (resp.ok) { const cp = resp.clone(); caches.open(CACHE).then(c => c.put(e.request, cp)); }
+    if (resp.ok) { const cp = resp.clone(); caches.open(CACHE).then(c => c.put(page ? './' : e.request, cp)); }
     return resp;
   });
   e.waitUntil(network.then(() => {}, () => {}));
   e.respondWith((async () => {
-    const cached = await caches.match(e.request);
+    const cached = await caches.match(page ? './' : e.request);
     if (!cached) {
       try { return await network; }
       catch (err) { return (await caches.match('./index.html')) || Response.error(); }
