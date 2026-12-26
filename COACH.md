@@ -59,7 +59,7 @@ The weekly reminder and the debrief offer can be turned off: Setup → Features 
 | `adjust` | Change today's workout: weight, sets or reps of a lift, remove lifts, add lifts. Ticked sets stay as you logged them. |
 | `swap` | Swap one lift for another, today or for good (`"for": "always"`). The new lift keeps the lighter plan of the old one unless Claude gives its own numbers. A swap for good also moves your pin; swaps for good are listed in Setup, where you can undo them. |
 | `return_plan` / `end_return` | Coming back after a break: a percentage of your normal weights for each week, and the most sets per lift. It also lightens a workout you already have open, except lifts you have started. Your normal weights come back when it ends. |
-| `ban` | Never plan an exercise. Only you can lift a ban, in Setup. |
+| `ban` | Never plan an exercise. It also leaves today's open workout (the preview names what replaces it), unless you have started it. Only you can lift a ban, in Setup. |
 | `pin` / `unpin` | Always include an exercise when it fits (built-in exercises only). |
 | `prefer` / `avoid` / `neutral` | Make an exercise come up more, less, or normally (built-in exercises only). |
 | `setting` | Default session length, goal, bike and SkiErg work/rest only. |

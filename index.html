@@ -316,6 +316,8 @@ select.in{min-width:108px}
 .foldtxt{font-size:14px;color:var(--muted)} .foldtxt b{color:var(--ink)}
 .wo-prog{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:14px;color:var(--muted)}
 .wo-prog #woElapsed{font-size:22px;color:var(--ink)}
+.gwrap:has(.group.cur) .group.circuit:not(.cur),.gwrap:has(.group.cur) .group.superset:not(.cur){border:1px solid var(--line2);box-shadow:none} /* only the card you are on stands out */
+.circ-foot .rpe .lab{flex:1 1 100%} .circ-foot .rpe button{flex:1 1 44px}
 .group.cur{border:2px solid var(--amber);box-shadow:0 0 0 1px rgba(242,193,78,.18)}
 .exdone,.rounddoneline{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;background:none;border:0;padding:8px 12px;text-align:left;font-size:14.5px;color:var(--muted)}
 .rounddoneline{border-bottom:1px solid var(--line)}
@@ -407,6 +409,7 @@ a.btn{text-decoration:none}
 @media screen and (min-width:700px){
   .app{max-width:1080px} nav .inner{max-width:1080px}
   .gwrap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;align-items:start}
+  .gwrap>.group.cur{grid-column:1/-1} /* the card you are on takes the full width; no blank column beside it */
 }
 
 #printArea{display:none}
@@ -4480,6 +4483,8 @@ function coachPlanOn(d,base){
         STATE.current=Object.assign({id:"w"+Date.now(),date:Date.now(),focus,focusName:name,duration:dur,mode,cardio:true,hardDay:hard,exercises:[],conditioning:blocks.map(c=>Object.assign(c,{sets:condBlockSets(c,c.rounds)})),groups:[],note:"",fromClaude:true},focus==="metcon"?{metcon:true}:{}); }},"Cardio "+name); return; }
     out.skipped.push("Unknown action \""+String(kind)+"\".");
   };
+  // lifts this reply brings in itself: the stand-in for a banned lift must not take their place
+  out.wanted=acts.flatMap(a=>!a?[]:a.do==="swap"?[a.to]:a.do==="adjust"?(Array.isArray(a.add)?a.add:typeof a.add==="string"?a.add.split(/\s*,\s*/):[a.add]).map(x=>x&&typeof x==="object"?x.id:x):[]).filter(x=>typeof x==="string");
   const isLoad=a=>!!a&&(a.do==="workout"||a.do==="cardio"), isToday=a=>!!a&&(a.do==="adjust"||a.do==="swap");
   acts.filter(a=>!isLoad(a)&&!isToday(a)).forEach(handle);
   const {loads:moved,bans}=coachSettle(out); out.changes.forEach(label);
@@ -4499,7 +4504,7 @@ function coachSettle(plan){ const by=k=>plan.changes.filter(c=>c.kind===k), late
   // a lift banned in this reply leaves today's workout too, unless you have started it
   const bans=[], w=STATE.current, now=new Set(by("ban").flatMap(c=>c.ids||[]));
   if(w&&now.size) w.exercises.slice().forEach(e=>{ if(!now.has(e.id)) return; if(e.sets.some(s=>s.done||s._we||s._re)){ bans.push(e.name+" stays in today's workout (you've started it)"); return; }
-    const k=w.exercises.indexOf(e), c=swapCandidates(e,w)[0]; if(c){ const nl=swapInto(w,k,c.ex,{reason:"banned"}); bans.push("Today: "+e.name+" → "+nl.name); } else { w.exercises.splice(k,1); w.groups.forEach(g=>{ g.items=g.items.filter(x=>x!==e.id); if(g.items.length===1) g.type="straight"; }); w.groups=w.groups.filter(g=>g.items.length); bans.push("Today: "+e.name+" is removed"); } });
+    const k=w.exercises.indexOf(e), c=swapCandidates(e,w).find(x=>!(plan.wanted||[]).includes(x.ex.id)); if(c){ const nl=swapInto(w,k,c.ex,{reason:"banned"}); bans.push("Today: "+e.name+" → "+nl.name); } else { w.exercises.splice(k,1); w.groups.forEach(g=>{ g.items=g.items.filter(x=>x!==e.id); if(g.items.length===1) g.type="straight"; }); w.groups=w.groups.filter(g=>g.items.length); bans.push("Today: "+e.name+" is removed"); } });
   const loads=rest.some(c=>c.load0)&&w&&!w.cardio?replanLoads(w):[];
   if(by("end_return").length&&w&&!w.cardio) w.exercises.forEach(e=>{ if(e.rx&&e.rx.weight&&e.sets.some(s=>s.cutFrom!=null&&!s.done)) loads.push(e.name+": your coach's weight stays for today, your normal weight is back after it"); });
   return {loads,bans}; }
