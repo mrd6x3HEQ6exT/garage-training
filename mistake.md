@@ -77,7 +77,8 @@ WHAT: a mid-line // switched off the v46 must-have check, so it could never fail
 FIX: use /* */ in one-line code; a changed test is shown to fail on a mutated copy.
 
 ---
-TAG: inline-comment-swallowed-code
+TAG: inline-comment-swallowed-code (again in v52, 2026-12-25: a // comment before `const prs=` in the Finish
+     handler; the suite caught it at once. Use /* */ inside a line, always.)
 IF: adding a // comment to a line of index.html (the app is many statements per line)
 WHAT: v51 draft: appended "// v51: sled lengths ..." mid-line in condRounds; it commented out
      the rest of the line, including `if(m){ ... return n; }`, so every "8 × ..." plan logged

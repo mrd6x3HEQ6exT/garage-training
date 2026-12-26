@@ -11,6 +11,10 @@ STILL OPEN, waiting on the user:
 - a REAL coach reply to test the import with (everything so far was tested with replies I wrote);
 - on the phone: rest countdown with the screen off; the first tap after a long-press;
 - bring back only if the user agrees: Arnold press, EZ-bar curl.
+OFFERED 2026-12-26 (needs a "yes"):
+- fresh review of the last 13 v52 fixes (2474ace vs a2edbc4): tested, but no independent reviewer saw them;
+- a check in tests.js that fails when a // comment sits in the middle of a line of code;
+- reword COACHING.md section 6: in circuits, at most one big lift per circuit; alone in normal sets.
 
 ---
 NOTED: 2026-11-15 — Training Coach (option A, share/paste, no API key) SHIPPED v49. Items 16
