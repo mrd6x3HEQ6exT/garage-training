@@ -10,9 +10,9 @@
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
   ],
   "shortcuts": [
-    { "name": "Start Push day", "url": "./?focus=push", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
-    { "name": "Start Pull day", "url": "./?focus=pull", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
-    { "name": "Start Cardio", "url": "./?focus=cardio", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Upper day", "url": "./?focus=upper", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Lower day", "url": "./?focus=lower", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Bike", "url": "./?focus=bike", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
     { "name": "Custom workout", "url": "./?focus=custom", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
   ]
 }

@@ -16,8 +16,8 @@ const NET_TIMEOUT_MS = 1500;
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const network = fetch(e.request).then(resp => {
-    const cp = resp.clone();
-    caches.open(CACHE).then(c => c.put(e.request, cp));
+    // v52: only a good answer replaces the offline copy (an error page used to be saved as the app)
+    if (resp.ok) { const cp = resp.clone(); caches.open(CACHE).then(c => c.put(e.request, cp)); }
     return resp;
   });
   e.waitUntil(network.then(() => {}, () => {}));
@@ -28,7 +28,7 @@ self.addEventListener('fetch', e => {
       catch (err) { return (await caches.match('./index.html')) || Response.error(); }
     }
     const fresh = await Promise.race([
-      network.then(r => r, () => null),
+      network.then(r => (r.ok ? r : null), () => null),
       new Promise(res => setTimeout(() => res(null), NET_TIMEOUT_MS))
     ]);
     return fresh || cached;
