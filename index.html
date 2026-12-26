@@ -2048,7 +2048,7 @@ function generateOnce(focusKey,duration,mode,opts){ opts=opts||{};
     pool.filter(e=>pinned.has(e.id)&&hitsFocus(e)&&e.role==="compound"&&!chosen.includes(e))
         .forEach(e=>{ if(compCount()<compCap&&chosen.length<sCount) add(e); });
   }
-  if(!isCore){ for(const pat of f.anchors){ if(compCount()>=compCap||chosen.length>=Math.min(2,sCount)) break; let ac=pool.filter(e=>(pat==="press"?isPress(e):pat==="pull"?_isPull(e):e.pattern===pat)&&e.role==="compound"&&!chosen.includes(e)&&jobOK(e)); if(ac.length<2&&(MUST_HAVES[focusKey]||[]).length&&pat==="vert_push") continue; if(focusKey==="lower"&&pat==="hinge"){ const hm=ac.filter(e=>_mhPri(e,"hams")||!simFamilyOf(e.id).includes("bb_rdl")); if(hm.length) ac=hm; } /* v52: a rack pull took the hinge slot and shut out every hamstring hinge (one per workout) */ /* a single big overhead press left would be in every plan; the must-have below picks among all of them */ const safe=ac.filter(injOK); if(safe.length) ac=safe; add(pickFrom(ac)); } }
+  if(!isCore){ for(const pat of f.anchors){ if(compCount()>=compCap||chosen.length>=Math.min(2,sCount)) break; let ac=pool.filter(e=>(pat==="press"?isPress(e):pat==="pull"?_isPull(e):e.pattern===pat)&&e.role==="compound"&&!chosen.includes(e)&&jobOK(e)); if(ac.length<2&&(MUST_HAVES[focusKey]||[]).length&&pat==="vert_push") continue; if(focusKey==="lower"&&pat==="hinge"){ const tight=sCount<=MUST_HAVES.lower.length+1; const hm=ac.filter(e=>_mhPri(e,"hams")||(!tight&&!simFamilyOf(e.id).includes("bb_rdl"))); if(hm.length) ac=hm; } /* v52: a rack pull took the hinge slot and shut out every hamstring hinge (one per workout) */ /* a single big overhead press left would be in every plan; the must-have below picks among all of them */ const safe=ac.filter(injOK); if(safe.length) ac=safe; add(pickFrom(ac)); } }
   // pinned non-compounds (accessories/isolation/core) — capped like anything else
   pool.filter(e=>pinned.has(e.id)&&(isCore?((e.primary||[]).includes("core")||(e.secondary||[]).includes("core")):hitsFocus(e))&&!chosen.includes(e))
       .forEach(e=>{ if(chosen.length<sCount&&(e.role!=="compound"||compCount()<compCap)) add(e); });
@@ -2360,7 +2360,7 @@ function buildLoggable(e,opts){ opts=opts||{};
       if(metric==="reps"&&!src.band&&prevRng&&prevRng!==String(sc.reps)){ const nw=scaleW(w,src.reps); if(nw!=null&&nw<+w){ if(!scaledFrom) scaledFrom={w,reps:src.reps}; w=String(nw); rp=lo?String(lo):""; } } }
     // v52: a return-plan day done lighter still than planned: come back to the normal weight in the same proportion
     else if(ret&&src&&src.cutFrom!=null&&isFinite(lw)&&lw>0&&lw<parseFloat(src.cutTo)){ const nw=loadNear(e,parseFloat(src.cutFrom)*lw/parseFloat(src.cutTo),parseFloat(src.cutFrom)); if(nw!=null){ w=String(nw); rp=lo?String(lo):rp; } }
-    else if(src&&metric==="reps"&&!src.band&&!restored){ const nw=scaleW(src.w,src.reps); if(nw!=null){ if(!scaledFrom) scaledFrom={w:src.w,reps:src.reps}; w=String(nw); rp=lo?String(lo):""; } }
+    else if(src&&metric==="reps"&&!src.band&&!restored){ /* v52: short by 1 or 2 reps on the same plan = same weight again; 3 or more short = lighter */ const nearMiss=prevRng===String(sc.reps)&&lo!=null&&+src.reps<lo&&+src.reps>=lo-2; const nw=nearMiss?null:scaleW(src.w,src.reps); if(nw!=null){ if(!scaledFrom) scaledFrom={w:src.w,reps:src.reps}; w=String(nw); rp=lo?String(lo):""; } }
     // v44: keep planned reps inside the range even when the weight can't move (light DBs,
     // bodyweight) — scaleW only resets reps when the weight changes by >=5 lb.
     if(metric==="reps"&&rng&&rp!==""&&isFinite(+rp)&&+rp>0){ if(+rp<lo) rp=String(lo); else if(+rp>hi) rp=String(hi); }
@@ -4290,7 +4290,9 @@ function coachPlan(d){
       const nmB=cst.block.name; out.changes.push({kind:"end_block",desc:"End training block “"+nmB+"”",apply:()=>{ const cc=coachSt(); cc.block=null; cc.blockEnded=Date.now(); }}); return; }
     if(kind==="unban"){ out.skipped.push("Unban: only you can bring back a banned exercise (Setup → banned list)."); return; }
     if(["ban","pin","unpin","prefer","avoid","neutral"].includes(kind)){
-      const raw=Array.isArray(a.ids)?a.ids:[]; const ids=[...new Set(raw.slice(0,200))]; const ok=[], bad=[], noCustom=[], isBanned=[];
+      const one=a.ids!=null?a.ids:a.id!=null?a.id:a.exercises!=null?a.exercises:a.exercise; const raw=Array.isArray(one)?one:typeof one==="string"&&one?one.split(/\s*,\s*/):[]; // v52: "id" for one exercise used to be dropped without a word
+      unusedOf(a,["do","ids","id","exercises","exercise","why","note"],kind[0].toUpperCase()+kind.slice(1)); if(!raw.length){ out.skipped.push(kind+": no exercise ids given."); return; }
+      const ids=[...new Set(raw.slice(0,200))]; const ok=[], bad=[], noCustom=[], isBanned=[];
       ids.forEach(id=>{ if(!exists(id)){ bad.push(String(id)); return; }
         // v48 (QA): the generator never picks custom exercises, so pinning/preferring one did nothing
         if(["pin","prefer","avoid"].includes(kind)&&isCustom(id)){ noCustom.push(nameOf(id)); return; }
@@ -4740,7 +4742,7 @@ view.addEventListener("click",e=>{
   if(a==="libban"){ banEx(act.dataset.id); pSet(); renderSettings(); toast("Banned"); return; }
   if(a==="swap"){ const id=STATE.current.exercises[+act.dataset.ex].id; const opening=!UI.openSwap.has(id);
     if(opening) UI.openSwap.add(id); else UI.openSwap.delete(id);
-    if(opening){ const ex=STATE.current.exercises.find(e=>e.id===id); const cands=swapCandidates({id},STATE.current).slice(0,10);
+    if(opening){ const ex=STATE.current.exercises.find(e=>e.id===id); const cands=swapCandidates(ex||{id},STATE.current).slice(0,10);
       if(!STATE.current.swapOptions) STATE.current.swapOptions={};
       STATE.current.swapOptions[id]={forId:id,forName:ex?ex.name:id,t:Date.now(),picked:null,
         cands:cands.map(c=>({id:c.ex.id,name:c.ex.name,pattern:c.ex.pattern,muscles:(c.ex.primary||[]).concat(c.ex.secondary||[]).join(","),stations:(c.ex.requires||[]).join(",")}))}; }

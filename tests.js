@@ -669,6 +669,9 @@ await (async()=>{
   // QA-B 5: a Lower day keeps its calves (sequential, 60 min, straight sets)
   STATE.workouts=[]; let noCalf=0; for(let i=0;i<120;i++){ const w=generate("lower",60,"strength"); w.date=Date.now()-(120-i)*864e5; STATE.workouts.unshift(w); if(!w.exercises.some(e=>(ob(e.id)||{}).primary&&ob(e.id).primary.includes("calves"))) noCalf++; }
   T("QA: 60-min Lower days keep their calves must-have", noCalf===0, noCalf+"/120 missing");
+  // v52: when every slot is spoken for (5 must-haves + core = 6 lifts), a hip thrust can't take the hinge slot
+  { const g0=STATE.settings.goal; let missed=0,tight=0; for(const g of ["muscle","general","weight"]) for(const d of [45,60]) for(const md of ["strength","circuit"]) for(let i=0;i<40;i++){ STATE.settings.goal=g; const l=generate("lower",d,md).exercises.map(e=>ob(e.id)); if(l.length<MUST_HAVES.lower.length+1) continue; if(l.length===MUST_HAVES.lower.length+1) tight++; if(MUST_HAVES.lower.some(m=>!m.ok(l))) missed++; } STATE.settings.goal=g0;
+    T("v52: a Lower day with room for every must-have has every one, tight plans included", missed===0&&tight>20, missed+" missed, "+tight+" tight"); }
   // QA-B 6/7/minor: start weights — rounded without a weight list, no cross-implement isolation, 3 sessions, rep typo
   const dbEq=STATE.equipment.find(x=>(x.caps||[]).includes("dumbbells")&&x.loads); const savedLoads=dbEq&&dbEq.loads;
   if(dbEq) delete dbEq.loads; STATE.workouts=[sess(L("bb_bench",150,8,3))];
@@ -1395,6 +1398,78 @@ await (async()=>{
   // a count written after the multiplier
   T("v52: '40s hard / 80s easy × 10' gives 10 rows; earlier forms unchanged", condRounds("40s hard / 80s easy × 10")===10&&condRounds("30s on / 30s off x 8 rounds")===8&&condRounds("8 × 100 m")===8&&condRounds("1000 m for time")===1&&condRounds("12 min steady RPE 6")===1&&condRounds("6 min EMOM — 5/side")===6, [condRounds("40s hard / 80s easy × 10"),condRounds("30s on / 30s off x 8 rounds")].join());
   STATE.settings=saved.s; STATE.workouts=saved.wk; STATE.current=saved.cur; STATE.tab=saved.tab; }
+// ---- v52: the coach's reply is followed, swaps, the plan and the log (user, 2026-12-25) ----
+{ const saved=JSON.stringify({s:STATE.settings,wk:STATE.workouts,cur:STATE.current||null,tab:STATE.tab,tpl:STATE.templates||[],bw:STATE.bw||[],eq:STATE.equipment}); const upi=UI.plan; const rnd0=readiness, conf0=global.confirm;
+  const DAY=864e5, now=Date.now(), ymd=t=>ymdOf(t); const all1=()=>{ const o={}; EXERCISES.forEach(e=>[...(e.primary||[]),...(e.secondary||[])].forEach(m=>{ o[m]=1; })); return o; };
+  const S=(id,w,r,n)=>({...buildLoggable(ob(id)),scheme:n+" × "+r+"–"+r,sets:Array.from({length:n},()=>({w:String(w),reps:String(r),done:true}))});
+  const ws=e=>e.sets.filter(s=>!s.drop).map(s=>s.w+"x"+s.reps+(s.done?"*":"")).join(" ");
+  const reset=()=>{ STATE.settings.goal="weight"; STATE.settings.coach={}; STATE.settings.coachSwaps={}; STATE.settings.blocked=[]; STATE.settings.goneWorkouts=[]; STATE.current=null; STATE.templates=[]; readiness=()=>all1(); global.confirm=()=>true;
+    STATE.workouts=[]; const l=[S("trap_dl",225,8,3),S("bb_rdl",185,8,3),S("heel_squat",40,17,3),S("cable_crunch",60,15,3)];
+    STATE.workouts=[{id:"p1",date:now-50*DAY,focus:"lower",focusName:"Lower",exercises:l,conditioning:[],groups:l.map(e=>({type:"straight",items:[e.id]}))}]; };
+  const P=a=>coachPlan({v:1,actions:a}); const txt=p=>p.changes.map(c=>c.desc+" "+(c.lines?c.lines().join(" "):"")).join("|");
+  const wk=(lifts,groups)=>({do:"workout",name:"Back 1",focus:"lower",duration:45,groups:groups||[["trap_dl"],["heel_squat","cable_crunch"]],lifts});
+  // 1. weights, sets and reps of the reply end up in the workout
+  reset(); let p=P([wk({trap_dl:{sets:2,reps:"10",weight:130,why:"easy week",alts:["bb_rdl"]},heel_squat:{sets:3,reps:"12-15",weight:"25 lb"}})]); let was=JSON.stringify([STATE.settings,STATE.current]);
+  T("v52 coach: the preview changes nothing", JSON.stringify([STATE.settings,STATE.current])===was);
+  let r=coachApply(p); let E=id=>STATE.current.exercises.find(e=>e.id===id);
+  T("v52 coach: the coach's weight, sets and reps are in the workout", r.ok&&ws(E("trap_dl"))==="130x10 130x10"&&/^3 × 12–15/.test(E("heel_squat").scheme)&&E("heel_squat").sets.every(s=>s.drop||s.w==="25"), ws(E("trap_dl"))+" / "+E("heel_squat").scheme+" "+ws(E("heel_squat")));
+  T("v52 coach: the card says old and new weight and why", /225 → 130 lb/.test(E("trap_dl").coach||"")&&/easy week/.test(JSON.stringify(E("trap_dl"))), E("trap_dl").coach);
+  T("v52 coach: the preview showed that weight", /225 → 130/.test(txt(p)), txt(p).slice(0,300));
+  // 2. nothing is dropped quietly
+  p=P([wk({trap_dl:{weight:130,speed:3},db_ohp:{sets:3}})]);
+  T("v52 coach: a field the app can't use is named", /speed/.test(p.skipped.join("|")), p.skipped.join(" | "));
+  T("v52 coach: a prescription for a lift that isn't in the workout is named", /db_ohp|Dumbbell/i.test(p.skipped.join("|")), p.skipped.join(" | "));
+  // 3. return plan: percentages by week, normal weights afterwards, nothing cut twice
+  reset(); p=P([{do:"return_plan",start:ymd(now),weeks:[70,85],sets:2,why:"7 weeks off"},wk()]); coachApply(p);
+  T("v52 return plan: week 1 is 70% of the normal weight, 2 sets", Math.abs(+E("trap_dl").sets[0].w-157)<=5&&E("trap_dl").sets.filter(s=>!s.drop).length===2, ws(E("trap_dl")));
+  { const pv=txt(p); T("v52 return plan: the preview's weight is the applied weight", pv.includes("→ "+E("trap_dl").sets[0].w), pv.slice(0,400)); }
+  const real=Date.now; const log=(t)=>{ const e=buildLoggable(ob("trap_dl")); const w={id:"r"+t,date:t,focus:"lower",focusName:"Lower",conditioning:[],groups:[{type:"straight",items:["trap_dl"]}],exercises:[{...e,sets:e.sets.filter(s=>!s.drop).map(s=>({...s,done:true}))}]}; STATE.workouts.unshift(w); return +e.sets[0].w; };
+  let seq=[]; try{ [0,3,8,15,18].forEach(d=>{ Date.now=()=>now+d*DAY; seq.push(log(now+d*DAY)); }); }finally{ Date.now=real; }
+  T("v52 return plan: 70%, 70%, 85%, then the normal weight again", Math.abs(seq[0]-157)<=5&&seq[1]===seq[0]&&Math.abs(seq[2]-191)<=5&&seq[3]>=225&&seq[4]>=225, seq.join(" "));
+  // 4. swaps: today, for good, by hand
+  reset(); coachApply(P([wk({trap_dl:{sets:2,reps:"10",weight:130,alts:["bb_rdl"]}})])); startWorkoutNow(); E("trap_dl").sets[0].done=true;
+  T("v52 swap: the coach's alternate is first in the list", (swapCandidates(E("trap_dl"),STATE.current)[0]||{ex:{}}).ex.id==="bb_rdl", swapCandidates(E("trap_dl"),STATE.current).map(c=>c.ex.id).join());
+  swapInto(STATE.current,0,ob("bb_rdl"));
+  T("v52 swap: ticked sets of the old lift stay, the new lift gets what's left", ws(E("trap_dl"))==="130x10*"&&E("bb_rdl")&&E("bb_rdl").sets.filter(s=>!s.drop).length===1&&STATE.current.groups.filter(g=>g.items.includes("trap_dl")).length===1, ws(E("trap_dl"))+" / "+(E("bb_rdl")?ws(E("bb_rdl")):"none"));
+  T("v52 swap: the coach's reps carry over, the weight comes from the new lift's own log", E("bb_rdl").sets[0].reps==="10"&&+E("bb_rdl").sets[0].w>95&&+E("bb_rdl").sets[0].w<=185, ws(E("bb_rdl")));
+  reset(); coachApply(P([wk()])); startWorkoutNow(); { const c=STATE.current; const gi=c.groups.findIndex(g=>g.items.length>1); c.groups[gi].items.forEach(id=>{ E(id).sets[0].done=true; }); const other=ws(E("cable_crunch")); const ix=c.exercises.findIndex(e=>e.id==="heel_squat"); swapInto(c,ix,ob("db_front_squat"));
+    T("v52 swap inside a circuit after round 1: the round's ticks stay", E("heel_squat").sets.filter(s=>s.done).length===1&&ws(E("cable_crunch"))===other&&E("db_front_squat").roundOff===1&&c.groups.some(g=>g.items.includes("db_front_squat")&&g.items.includes("cable_crunch")), JSON.stringify(c.groups)); }
+  reset(); p=P([{do:"swap",from:"trap_dl",to:"bb_rdl",for:"always"}]); coachApply(p);
+  T("v52 swap for good: later plans use the new lift, not the old one", swapsForGood().trap_dl==="bb_rdl"&&(()=>{ for(let i=0;i<60;i++) if(generate("lower",45,"circuit").exercises.some(e=>e.id==="trap_dl")) return false; return true; })(), JSON.stringify(STATE.settings.coachSwaps));
+  // 5. changes to a started workout never touch ticked sets
+  reset(); coachApply(P([wk()])); startWorkoutNow(); E("trap_dl").sets[0].done=true; { const d0=JSON.stringify(E("trap_dl").sets[0]); p=P([{do:"adjust",lifts:{trap_dl:{weight:135,sets:4}},remove:["trap_dl"],add:[{id:"seated_calf",sets:2,reps:"15"}]}]); coachApply(p);
+    const s=E("trap_dl")?E("trap_dl").sets.filter(x=>!x.drop):[]; T("v52 adjust: ticked sets stay as logged; open sets and added lifts follow the coach", s.length>=1&&JSON.stringify(s[0])===d0&&E("seated_calf")&&E("seated_calf").sets.filter(x=>!x.drop).length===2, JSON.stringify(s)); }
+  reset(); coachApply(P([wk()])); startWorkoutNow(); E("trap_dl").sets[0].done=true; { const c0=JSON.stringify(STATE.current); p=P([wk({trap_dl:{weight:95}})]); coachApply(p); T("v52 coach: a new workout never replaces one with ticked sets", JSON.stringify(STATE.current)===c0&&(STATE.templates||[]).length===1, (STATE.templates||[]).length+" saved"); }
+  // 6. banned stays banned
+  reset(); STATE.settings.blocked=["hip_thrust"]; p=P([{do:"unban",id:"hip_thrust"},{do:"pin",id:"hip_thrust"},wk(null,[["hip_thrust"],["trap_dl"]])]); coachApply(p);
+  T("v52 bans: the coach can't unban, pin or plan a banned lift", STATE.settings.blocked.includes("hip_thrust")&&!(STATE.settings.pinned||[]).includes("hip_thrust")&&!(STATE.current&&E("hip_thrust"))&&p.skipped.length>=3&&/only you can bring back/.test(p.skipped.join("|")), p.skipped.join(" | "));
+  T("v52 bans: a banned lift is never planned, never in a swap list", (()=>{ for(let i=0;i<60;i++){ const w=generate("lower",45,"circuit"); if(w.exercises.some(e=>e.id==="hip_thrust")||swapCandidates(w.exercises[0],w).some(c=>c.ex.id==="hip_thrust")) return false; } return true; })());
+  T("v52 bans: the ones you banned earlier are gone from the library", ["pullup_wide","back_ext","bb_floor_press_bb","bench_legraise_thrust","bb_ohp","cable_yraise","decline_leg_raise","bb_push_press"].every(id=>!EXERCISES.some(e=>e.id===id)));
+  reset(); p=P([{do:"ban",id:"woodchop"},{do:"prefer",ids:"bb_row, chinup",tempo:"3-1-1"},{do:"pin"}]); coachApply(p);
+  T("v52 coach: one id, a comma list or a missing id is used or named, never dropped quietly", STATE.settings.blocked.includes("woodchop")&&STATE.settings.recWeights.bb_row===1&&STATE.settings.recWeights.chinup===1&&/pin: no exercise ids/.test(p.skipped.join("|"))&&/Prefer: .*tempo/.test(p.skipped.join("|")), txt(p)+" // "+p.skipped.join("|"));
+  // 7. variety: "Give me something different", and the next plan of the same day
+  for(const f of ["upper","lower"]){ reset(); let bad=0,bad2=0; for(let i=0;i<60;i++){ const a=generate(f,45,"circuit"); const ids=new Set(a.exercises.map(e=>e.id)); const b=generate(f,45,"circuit",{avoid:ids}); if(b.exercises.filter(e=>ids.has(e.id)).length>ids.size/2) bad++;
+      a.date=now-(60-i)*DAY; a.id="v"+i; a.exercises.forEach(e=>e.sets.forEach(s=>{ s.done=true; })); STATE.workouts.unshift(a); const c=generate(f,45,"circuit"); if(c.exercises.filter(e=>ids.has(e.id)).length>c.exercises.length/2) bad2++; }
+    T("v52 variety ("+f+"): something different changes at least half", bad===0, bad+"/60"); T("v52 variety ("+f+"): the next plan changes at least half of the last one", bad2===0, bad2+"/60"); }
+  { reset(); const n={}; for(let i=0;i<150;i++) generate("upper",45,"circuit").exercises.forEach(e=>{ n[e.id]=(n[e.id]||0)+1; }); const top=Object.keys(n).filter(k=>n[k]>75&&recFlag(k)!==1); T("v52 variety: no Upper lift is in over half the plans", top.length===0, top.map(k=>k+" "+n[k]).join()); }
+  // 8. Upper day
+  { reset(); let miss=0, nor=0, over=0; for(let i=0;i<80;i++){ const w=generate("upper",45,"circuit"); const l=w.exercises.map(e=>ob(e.id)); if(MUST_HAVES.upper.some(m=>!m.ok(l))||!l.some(e=>e.role==="core")) miss++; if(l.some(e=>e.pattern==="hinge"||e.pattern==="squat")) nor++; if(l.filter(e=>e.role==="compound").length>3||l.filter(e=>e.role==="isolation").length>isoCapFor("upper",45)) over++; }
+    T("v52 Upper: press, pull, row, 2nd press, side/rear delt, arms and core every time", miss===0, miss+"/80"); T("v52 Upper: no leg lifts; at most 3 big lifts; small-lift limit kept", nor===0&&over===0, nor+" / "+over); }
+  // 9. a near miss repeats the weight; a big miss goes lighter
+  { reset(); const at=r=>{ STATE.workouts=[{id:"n",date:now-4*DAY,focus:"lower",exercises:[{...S("bb_rdl",185,6,3),scheme:buildLoggable(ob("bb_rdl")).scheme,sets:[{w:"185",reps:String(r),done:true},{w:"185",reps:String(r),done:true},{w:"185",reps:String(r),done:true}]}],conditioning:[],groups:[{type:"straight",items:["bb_rdl"]}]}]; return +buildLoggable(ob("bb_rdl")).sets[0].w; };
+    T("v52 weights: 1-2 reps short = same weight, 3 short = lighter", at(5)===185&&at(4)===185&&at(2)<185, [at(5),at(4),at(2)].join()); T("v52 weights: one rep over the top is one step up, not a jump", at(11)>185&&at(11)<=195, at(11)); }
+  // 10. log: edit and delete; an old backup doesn't bring a deleted session back
+  reset(); { const bk0=backupJSON(); openLogEdit("p1"); LOG_EDIT.w.exercises[0].sets[0].w="230"; T("v52 log: a correction is saved", logEditSave()===true&&STATE.workouts[0].exercises[0].sets[0].w==="230"&&JSON.parse(localStorage.getItem("gym_workouts"))[0].exercises[0].sets[0].w==="230");
+    T("v52 log: a deleted session is gone", deleteSession("p1")===true&&STATE.workouts.length===0&&JSON.parse(localStorage.getItem("gym_workouts")).length===0); importData(typeof bk0==="string"?bk0:JSON.stringify(bk0)); T("v52 log: importing an older backup doesn't bring it back", !STATE.workouts.some(w=>w.id==="p1"), STATE.workouts.length); }
+  // 11. storage, settings, imports
+  reset(); { const n0=STATE.workouts.length; let ok; try{ ok=importData('{"foo":1}'); }catch(e){ ok=false; } T("v52 import: a file that isn't a backup is refused", ok===false&&STATE.workouts.length===n0, String(ok)); }
+  { const s={stationChangeSec:"90",bikeWork:"30"}; cleanNumSettings(s); T("v52 Setup: numbers saved as text become numbers", s.stationChangeSec===90, JSON.stringify(s)); }
+  { reset(); STATE.workouts=[]; T("v52 two copies: a workout finished in the other copy shows up here", mirrorStorage("gym_workouts",JSON.stringify([{id:"m1",date:now,focus:"lower",exercises:[],conditioning:[],groups:[]}]))===true&&STATE.workouts.length===1&&mirrorStorage("gym_workouts","{bad")===false&&STATE.workouts.length===1); }
+  // 12. the plan card is what Start begins, and stays the same when the app is reopened
+  reset(); { UI.plan=null; const a=todaysPlan(); const ids=a.exercises.map(e=>e.id).join(); UI.plan=null; T("v52 Train: the plan stays the same when the app is reopened", todaysPlan().exercises.map(e=>e.id).join()===ids); const drop=a.exercises[0].id; STATE.settings.blocked=[drop]; T("v52 Train: a ban refreshes the plan", !todaysPlan().exercises.some(e=>e.id===drop)); }
+  // 13. the new week
+  { const s={plan:{1:{am:"bike",pm:"push"},2:{am:"ski",pm:"pull"},3:{am:"bike"},4:{am:"bike",pm:"legs_quad"},5:{am:"ski",pm:"lower"},6:{am:"sledS"}}}; const b4=JSON.stringify(s.plan); migrateWeekV52(s); T("v52 week: Upper, Lower, Upper, Lower on your days; cardio untouched; the old week is kept for Put back", [1,2,4,5].map(d=>s.plan[d].pm).join()==="upper,lower,upper,lower"&&[1,2,3,4,5,6].map(d=>s.plan[d].am).join()==="bike,ski,bike,bike,ski,sledS"&&JSON.stringify(s.planBeforeV52)===b4, JSON.stringify(s.plan)); const once=JSON.stringify(s.plan); migrateWeekV52(s); T("v52 week: the change happens once", JSON.stringify(s.plan)===once); }
+  readiness=rnd0; global.confirm=conf0; const b=JSON.parse(saved); STATE.settings=b.s; STATE.workouts=b.wk; STATE.current=b.cur; STATE.tab=b.tab; STATE.templates=b.tpl; STATE.bw=b.bw; STATE.equipment=b.eq; UI.plan=upi; }
 STATE.settings.goal="general";
 ["today","log","prog","gear","set"].forEach(t=>{STATE.tab=t;try{render();}catch(e){T("tab "+t,false,e.message);}});
 console.log("\n"+pass+" passed · "+fail+" failed"+(fail?"  ← DO NOT SHIP":"  — clear to ship"));

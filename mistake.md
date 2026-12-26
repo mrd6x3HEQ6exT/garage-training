@@ -2,12 +2,44 @@ MISTAKE LOG — self-check file, not for human reading. Newest first.
 Standing rule: before any build/code change, grep this file (tags below) as a
 visible tool call. Grep again before shipping. No visible tool call = not done.
 
-TAGS (newest first): inline-comment-swallowed-code > computed-weight-not-checked-loadable > numbers-for-one-data-shape > merge-assumed-small-and-honest > shipped-before-qa > claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
+TAGS (newest first): reply-ignored-silently > capped-one-direction > suggested-what-was-banned > test-disabled-by-comment > inline-comment-swallowed-code > computed-weight-not-checked-loadable > numbers-for-one-data-shape > merge-assumed-small-and-honest > shipped-before-qa > claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
 core-day-heuristic > threshold-drift-after-input-change > two-formulas-diverge >
 n1-extrapolation > used-approx-not-authoritative-field > global-const-half-wired >
 built-not-tested-on-real-data > cap-extrapolated-no-data > wrong-role-in-formula >
 silent-reject-no-retry > rank-not-guarantee > guarantee-undone-downstream >
 soft-weight-not-a-ceiling > hard-cap-fallback-fires-always > misdiagnosed-twice
+
+---
+TAG: reply-ignored-silently
+IF: the app reads something the user pastes (coach reply, backup, file)
+WHAT: v49-v51 took only exercise ids from the coach's workout and dropped weights, sets, reps and
+     swaps without a word; the user trained the wrong weights and said "the app doesn't do shit".
+     v52 draft still dropped {"do":"ban","id":"x"} because only "ids" was read.
+WHY: tested only replies written the way my own format says; an unread field gave no message
+FIX: every field that isn't used is named in the preview; accept the obvious variants (id / ids /
+     comma list, "130 lb", "8-10"); test sloppy replies; preview text = what Apply does.
+
+---
+TAG: capped-one-direction
+IF: limiting how far a computed number may move
+WHAT: v52 draft capped weight increases at one step but left decreases at the full formula, so one
+     rep short dropped 5-9%; lifts ending a simulated year lighter went from 10% to 22%
+WHY: fixed the reported direction only; seen because the audit's progression line was compared
+FIX: change both directions together; compare every audit summary line with the last build, not just
+     the RULE result.
+
+---
+TAG: suggested-what-was-banned
+IF: proposing new or replacement exercises
+WHAT: offered lifts the user had already banned in older backups
+FIX: check BANNED_EVER in index.html (every ban in any backup) before naming a lift.
+
+---
+TAG: test-disabled-by-comment
+IF: adding a // comment to a one-line test
+WHAT: a mid-line // switched off the v46 must-have check, so it could never fail; it had hidden Lower
+     plans without a hamstring hinge
+FIX: use /* */ in one-line code; a changed test is shown to fail on a mutated copy.
 
 ---
 TAG: inline-comment-swallowed-code

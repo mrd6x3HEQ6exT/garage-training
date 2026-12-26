@@ -23,13 +23,13 @@ chat to the next.
 
 | When | Where | What happens |
 |---|---|---|
-| Weekly check-in | Today shows **Weekly check-in** on your check-in day (Setup → Claude Coach; default Sunday). Or Setup → **Check in now**. | Sends your week. Claude reviews it, gives at most 3 changes and updates its notes. The card stays until you check in or tap **Not this week** (a skip isn't reported to the coach as a check-in). Checking in up to 2 days early counts for that week. After you check in, the card becomes **Your coach's reply**: tap **Paste reply** (or **No changes** if Claude only answered). It goes away by itself after 3 days. |
-| A note's review date arrives | Today shows **Coach note due for review** (not when the check-in is due: the check-in covers it). | **Review with coach** sends a brief asking Claude to go through the due notes; **Later** hides the card until tomorrow. |
+| Weekly check-in | Train shows **Weekly check-in** on your check-in day (Setup → Claude Coach; default Sunday). Or Setup → **Check in now**. | Sends your week. Claude reviews it, gives at most 3 changes and updates its notes. The card stays until you check in or tap **Not this week** (a skip isn't reported to the coach as a check-in). Checking in up to 2 days early counts for that week. After you check in, the card becomes **Your coach's reply**: tap **Import reply** (or **No changes** if Claude only answered). It goes away by itself after 3 days. |
+| A note's review date arrives | Train shows **Coach note due for review** (not when the check-in is due: the check-in covers it). | **Review with coach** sends a brief asking Claude to go through the due notes; **Later** hides the card until tomorrow. |
 | After a workout | Log shows **Debrief with your coach?** right after Finish. Any session: Log → View → **Debrief with coach**. | A short review of that session and targets for next time. |
 | During a workout | ••• → **Ask your coach about this workout** → Short on time / Something hurts / Equipment missing / Just a question. | The brief carries today's workout and your request; add the details in Claude. |
 | Anything else | Setup → **Export to Claude**. | The full brief, no fixed request. |
 
-Then: copy Claude's whole reply → Setup → **Import from Claude** (or ••• during a workout) →
+Then: copy Claude's whole reply → **Import reply** on Train (also during a workout, or Setup → **Import from Claude**) →
 paste → **Preview changes**. Every change is listed, and so is everything skipped and why.
 Nothing happens until you tap **Apply**, and it's all or nothing.
 
@@ -54,17 +54,20 @@ The weekly reminder and the debrief offer can be turned off: Setup → Features 
 
 | Action | What it does |
 |---|---|
-| `workout` | Load a workout now, or save it to My Workouts (`"save": true`). A workout that already has logged sets is never replaced; Claude's is saved instead. It can carry a cardio `finisher` (for example 6 sled sprints after Lower). |
+| `workout` | Load a workout now, or save it to My Workouts (`"save": true`). Claude can set the weight, sets, reps, rest, effort, tempo, a reason and its own alternates for each lift; the card then shows "Coach: 225 → 130 lb". A workout that already has logged sets is never replaced; Claude's is saved instead. It can carry a cardio `finisher` (for example 6 sled sprints after Lower). |
 | `cardio` | A cardio or conditioning session Claude designs: up to 8 blocks from your cardio drills (bike, SkiErg, sled, carries, kettlebell and dumbbell drills, complexes, burpees), each with Claude's target (e.g. "10 × 40s hard / 80s easy") and the rounds you log. Loaded as today's session (the app asks before replacing an unfinished one) or saved to My Workouts with `"save": true` (how the coach sends next week's sessions), with the same rules as a workout. Only drills your switched-on gear allows and you haven't banned; 10–90 minutes. |
-| `ban` / `unban` | Never / again allow an exercise. |
+| `adjust` | Change today's workout: weight, sets or reps of a lift, remove lifts, add lifts. Ticked sets stay as you logged them. |
+| `swap` | Swap one lift for another, today or for good (`"for": "always"`). Swaps for good are listed in Setup, where you can undo them. |
+| `return_plan` / `end_return` | Coming back after a break: a percentage of your normal weights for each week, and the most sets per lift. Your normal weights come back when it ends. |
+| `ban` | Never plan an exercise. Only you can lift a ban, in Setup. |
 | `pin` / `unpin` | Always include an exercise when it fits (built-in exercises only). |
 | `prefer` / `avoid` / `neutral` | Make an exercise come up more, less, or normally (built-in exercises only). |
 | `setting` | Default session length, goal, bike and SkiErg work/rest only. |
 | `plan` | Set a day's morning and/or afternoon focus in the weekly planner. |
 | `remove_custom` | Remove a custom exercise made by an earlier version (v48–v50). It disappears from the library, pins, preferences and saved workouts, but your logged sessions keep it. |
-| `note_review` | A note that still applies gets a new review date (or none), so it leaves the Today "due" card until then. |
+| `note_review` | A note that still applies gets a new review date (or none), so it leaves the "due" card on Train until then. |
 | `note` / `note_remove` | Add a coach note (goal, decision or watch, with an optional review date) or remove one. The coach can add notes while there are fewer than 40; you can also remove them in Setup. Merging two devices' backups can hold up to 80 (the oldest go past that, and the import says so). |
-| `block` / `end_block` | Start (or replace) a 2–16 week training block with a goal, targets and a deload week, or end it. Today shows the week. A block can also set the rep ranges the app plans while it runs (per kind: compound, accessory, isolation, core; e.g. compound 4–6); the app moves the weights to fit, and your goal's ranges come back when the block ends. In the deload week the app plans every exercise with one set fewer (never under 2) and about 10% less weight (dumbbells, kettlebells and the vest: the next lighter one you own if it's within about 20%), with no drop sets, and returns to your normal weights the week after (COACHING.md §8). |
+| `block` / `end_block` | Start (or replace) a 2–16 week training block with a goal, targets and a deload week, or end it. Train shows the week. A block can also set the rep ranges the app plans while it runs (per kind: compound, accessory, isolation, core; e.g. compound 4–6); the app moves the weights to fit, and your goal's ranges come back when the block ends. In the deload week the app plans every exercise with one set fewer (never under 2) and about 10% less weight (dumbbells, kettlebells and the vest: the next lighter one you own if it's within about 20%), with no drop sets, and returns to your normal weights the week after (COACHING.md §8). |
 
 **New exercises.** Claude can recommend one but can't add it. Its reply ends with an
 "App request: new exercise" section; bring that to the Claude Code session that builds the
