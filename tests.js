@@ -67,18 +67,18 @@ for(let i=0;i<8;i++){ for(const f of ["push","pull","lower"]){ const w=generate(
       if(others.some(isBR)&&isCable(c.ex)) bad++; }); })); } }
 T("swap candidates valid in group context ("+chk+")", bad===0, bad);
 // machine sessions parse
-STATE.settings.hrMax=144; STATE.settings.hrRest=43;
+STATE.settings.hrMax=180; STATE.settings.hrRest=60;
 let mism=0; for(const k of ["bike","ski","sledS","ruck"]) for(const dd of [30,45,60]) for(const hard of [false,true])
   buildMachineSession(k,dd,hard).forEach(c=>{ if(condRounds(c.proto)!==c.sets.length) mism++; });
 T("machine protos = line counts", mism===0, mism);
 // restore roundtrip
 STATE.workouts=[{id:"rw",date:1,focus:"push",focusName:"P",exercises:[],conditioning:[],groups:[]}];
 STATE.templates=[{id:"rt",name:"T",items:[]}]; STATE.bw=[{t:9,w:200}];
-STATE.settings.exNotes={a:"n"}; STATE.settings.hrMax=144;
+STATE.settings.exNotes={a:"n"}; STATE.settings.hrMax=171;
 const bk=backupJSON();
 STATE.workouts=[];STATE.templates=[];STATE.bw=[];STATE.settings.exNotes={};STATE.settings.hrMax=null;
 importData(bk);
-T("restore: workouts/templates/bw/notes/hr", STATE.workouts.length===1&&STATE.templates.length===1&&STATE.bw.length===1&&!!STATE.settings.exNotes.a&&STATE.settings.hrMax===144);
+T("restore: workouts/templates/bw/notes/hr", STATE.workouts.length===1&&STATE.templates.length===1&&STATE.bw.length===1&&!!STATE.settings.exNotes.a&&STATE.settings.hrMax===171);
 importData(bk); T("restore idempotent", STATE.workouts.length===1&&STATE.templates.length===1&&STATE.bw.length===1);
 // XSS
 STATE.settings.exNotes["bb_bench"]='<img src=x onerror=1>';
@@ -338,7 +338,9 @@ T("regression: render errors", rerr===0, rerr);
 // --- GUIDES hygiene: every guide key is a live exercise/cond id or is still referenced by
 // saved history (openHowto reads GUIDES[id] for logged workouts). Prevents orphan re-growth. ---
 { const live=new Set(EXERCISES.map(e=>e.id));
-  const histIds=new Set(); (SEED_DATA.workouts||[]).forEach(w=>{ (w.exercises||[]).forEach(e=>histIds.add(e.id)); (w.conditioning||[]).forEach(c=>histIds.add(c.id)); });
+  // v53: lifts that left the library before v52 but can stand in older logs, named here one by one
+  const histIds=new Set(["ez_curl","lm_squat","kb_swing","calf_db","hlr","pallof","farmer"]);
+  T("v53: an old log can still open the how-to of a lift that is gone", [...histIds].every(k=>GUIDES[k]&&!live.has(k)), [...histIds].filter(k=>!GUIDES[k]||live.has(k)).join(","));
   const stray=Object.keys(GUIDES).filter(k=>!live.has(k)&&!histIds.has(k)&&!GONE_V52.includes(k)); // v52: lifts removed in v52 can be in your log, which still opens their how-to
   T("GUIDES: no orphaned guide keys (not live, not in history)", stray.length===0, stray.join(",")); }
 // --- interval lap count drives time: condProtoMin scales with the live set count ---
@@ -403,6 +405,14 @@ T("regression: render errors", rerr===0, rerr);
   T("ban reset: runs once — a ban made afterwards sticks", migrateClearBans(s)===false&&JSON.stringify(s.blocked)==='["bb_push_press"]', JSON.stringify(s.blocked));
   T("ban reset: boot left the banned list empty and flagged", (STATE.settings.blocked||[]).length===0&&STATE.settings._bansClearedV40===true, JSON.stringify(STATE.settings.blocked));
   T("ban reset: seed ships no bans", Array.isArray(SEED_DATA.settings.blocked)&&SEED_DATA.settings.blocked.length===0); }
+// --- v53: the repo is public, so the built-in data holds nobody's workouts or heart rate ---
+{ T("v53: the built-in data ships no workouts", Array.isArray(SEED_DATA.workouts)&&SEED_DATA.workouts.length===0, (SEED_DATA.workouts||[]).length);
+  T("v53: the heart-rate defaults are round example numbers", NUM_SETTINGS.hrMax[2]%10===0&&NUM_SETTINGS.hrRest[2]%10===0);
+  const typed=k=>[...__html.matchAll(new RegExp("\\b"+k+"(?:\\|\\||=)(\\d+)","g"))].map(x=>+x[1]), mx=typed("hrMax"), rs=typed("hrRest");
+  T("v53: every copy of a heart-rate default is the same", mx.length>=4&&rs.length>=4&&mx.every(v=>v===NUM_SETTINGS.hrMax[2])&&rs.every(v=>v===NUM_SETTINGS.hrRest[2]), mx.length+" and "+rs.length+" copies");
+  const a=STATE.settings.hrMax, b=STATE.settings.hrRest; STATE.settings.hrMax=null; STATE.settings.hrRest=null;
+  T("v53: heart-rate zones still work before you enter your numbers", hrMax()===NUM_SETTINGS.hrMax[2]&&hrRest()===NUM_SETTINGS.hrRest[2]&&hrMax()>hrRest());
+  STATE.settings.hrMax=a; STATE.settings.hrRest=b; }
 // --- v41 same-focus rotation (reads real recentSameFocusIds / recW flags) ---
 { const savedW=STATE.workouts, savedR=STATE.settings.recWeights;
   STATE.settings.recWeights={bb_bench:1};

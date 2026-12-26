@@ -106,7 +106,7 @@ async function __audit(){
   const antiext=EXERCISES.filter(e=>e.cfx==="antiext").slice(0,3).map(e=>e.id);
   const FIX={
     job_cap:[mk("pull",45,[["pulldown"],["bb_row"],["db_row"],["lm_row"]]),ctx0("pull",45)],
-    // the user's real Push session, 2026-10-19 (Smith incline, push press, close-grip bench, ...)
+    // a Push session with too many presses (Smith incline, push press, close-grip bench, ...)
     press_run:[mk("push",45,[["bb_incl"],["db_ohp"],["cgbp"],["pushdown","lat_raise"],["cable_oh_ext"]]),ctx0("push",45)],
     family_dup:[mk("push",45,[["bb_bench"],["bb_incl"]]),ctx0("push",45)],
     muscle_cap:[mk("pull",45,[["pulldown"],["bb_row"],["db_row"],["low_row"],["sa_pulldown"]]),ctx0("pull",45)],
