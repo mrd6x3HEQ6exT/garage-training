@@ -2,12 +2,37 @@ MISTAKE LOG — self-check file, not for human reading. Newest first.
 Standing rule: before any build/code change, grep this file (tags below) as a
 visible tool call. Grep again before shipping. No visible tool call = not done.
 
-TAGS (newest first): reply-ignored-silently > capped-one-direction > suggested-what-was-banned > test-disabled-by-comment > inline-comment-swallowed-code > computed-weight-not-checked-loadable > numbers-for-one-data-shape > merge-assumed-small-and-honest > shipped-before-qa > claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
+TAGS (newest first): preview-approximated > change-computed-from-a-changed-number > tests-after-the-summary > reply-ignored-silently > capped-one-direction > suggested-what-was-banned > test-disabled-by-comment > inline-comment-swallowed-code > computed-weight-not-checked-loadable > numbers-for-one-data-shape > merge-assumed-small-and-honest > shipped-before-qa > claimed-missing-feature > verified-at-wrong-settings > shell-mangled-code > zero-from-unproven-check > removed-option-backfill-unchecked > fixed-history-sim > partial-grep-full-count > test-duplicates-source-of-truth > over-merged-family > variety-cancelled-user-preference > bulk-delete-by-tag-collateral > no-coverage-audit > assumed-cost-negligible > claimed-exercises-without-checking > checked-queue-ignored-it > not-yet-means-next-build > scope-move-not-verified > dropped-open-item > unauthorized-build > repeat-wording-error > var-collision >
 core-day-heuristic > threshold-drift-after-input-change > two-formulas-diverge >
 n1-extrapolation > used-approx-not-authoritative-field > global-const-half-wired >
 built-not-tested-on-real-data > cap-extrapolated-no-data > wrong-role-in-formula >
 silent-reject-no-retry > rank-not-guarantee > guarantee-undone-downstream >
 soft-weight-not-a-ceiling > hard-cap-fallback-fires-always > misdiagnosed-twice
+
+---
+TAG: preview-approximated
+IF: a preview, dry run or "what will happen" text is computed separately from the code that does it
+WHAT: v52 draft worked out each line of a coach reply against the workout as it was BEFORE the reply.
+     A return plan changed the plan's key, the plan was regenerated, and a swap in the same reply
+     then refused the whole reply (11 of 20). One outdated line did the same.
+WHY: tests applied one action per reply, or had a workout open
+FIX: run the real code on a copy and show its result; test combinations of actions with nothing open,
+     open, half done; a line that can't be used is skipped and named, never the whole reply.
+
+---
+TAG: change-computed-from-a-changed-number
+IF: a temporary change (lighter day, coach reps) is combined with another adjustment
+WHAT: the weight was first rescaled to the coach's reps, then the 70% cut remembered the RESCALED
+     weight as "normal": 225 became 215 for good. Fewer sets kept the first sets of a ramp and lost
+     the heaviest (105/105/125/145 as 2 sets came back as 105/105).
+FIX: take every temporary change from the untouched normal; simulate the weeks after it and compare
+     the end weight with the start weight, on real (uneven) sets.
+
+---
+TAG: tests-after-the-summary
+IF: adding a block of tests at the end of tests.js
+WHAT: pasted 51 checks after the "N passed" line; it said "514 passed, clear to ship" with a FAIL below
+FIX: insert before the summary; check that the count went up by the number added.
 
 ---
 TAG: reply-ignored-silently

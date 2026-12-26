@@ -2339,7 +2339,10 @@ function buildLoggable(e,opts){ opts=opts||{};
   const dropPct=rx?null:(e._dropPct||null);
   const repLabel=metric==="time"?(rx&&rx.reps?rx.reps.text+"s":"30–45s"):metric==="carry"?(rx&&rx.reps?rx.reps.text+" steps":"~40 steps"):sc.reps;
   const planSets=sc.sets; let sets=[]; let scaledFrom=null;
-  const psets=(prev&&prev.sets&&prev.sets.length)?prev.sets.filter(s=>!s.drop):null;
+  let psets=(prev&&prev.sets&&prev.sets.length)?prev.sets.filter(s=>!s.drop):null;
+  // v52: fewer sets than last time keeps the heaviest ones, in order. 105 / 105 / 125 / 145 planned as 2 sets came
+  // back as 105 / 105, and the 145 was gone for good.
+  if(psets&&psets.length>sc.sets){ const wOf=s=>parseFloat(s.cutFrom!=null?s.cutFrom:s.w)||0; const keep=new Set(psets.map((s,i)=>({i,w:wOf(s)})).sort((a,b)=>b.w-a.w||a.i-b.i).slice(0,sc.sets).map(x=>x.i)); psets=psets.filter((s,i)=>keep.has(i)); }
   // target range from scheme, e.g. "8–10"
   const rng=String(sc.reps||"").match(/^(\d+)(?:[–-](\d+))?$/); const lo=rng?+rng[1]:null, hi=rng?+(rng[2]||rng[1]):null;
   const scaleW=(w,r)=>{ w=parseFloat(w); r=parseFloat(r); if(!rng||!isFinite(w)||w<=0||!isFinite(r)||r<1) return null;
