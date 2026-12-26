@@ -422,7 +422,7 @@ a.btn{text-decoration:none}
 const MEM={};
 const hasStore=typeof window!=="undefined"&&window.storage&&typeof window.storage.get==="function";
 const LS=(()=>{ try{ const k="__rr_probe"; window.localStorage.setItem(k,"1"); window.localStorage.removeItem(k); return window.localStorage; }catch(e){ return null; } })();
-const BUILD="v51";
+const BUILD="v52";
 function lsGet(k){ if(!LS) return null; try{ const v=LS.getItem(k); return v!=null?JSON.parse(v):null; }catch(e){ return null; } }
 function lsSet(k,v){ if(!LS) return; try{ LS.setItem(k,JSON.stringify(v)); }catch(e){} }
 async function loadKey(k){
@@ -431,9 +431,20 @@ async function loadKey(k){
   return (k in MEM)?MEM[k]:null;
 }
 async function saveKey(k,v){ MEM[k]=v; lsSet(k,v); if(hasStore){ try{ await window.storage.set(k,JSON.stringify(v)); }catch(e){} } }
+// v52 (queue, found by the v51 QA): a damaged or hand-edited backup could hold sessions whose
+// exercises / conditioning / sets / groups aren't lists; recent ones then broke Today, Log,
+// recovery and the coach brief. Every session is cleaned on the way in (boot and import): those
+// fields become lists, entries that aren't objects are dropped, valid sessions are unchanged.
+function normSession(w){ if(!w||typeof w!=="object"||Array.isArray(w)) return null;
+  const L=x=>Array.isArray(x)?x.filter(y=>y&&typeof y==="object"&&!Array.isArray(y)):[];
+  w.exercises=L(w.exercises); w.exercises.forEach(e=>{ e.sets=L(e.sets); });
+  w.conditioning=L(w.conditioning); w.conditioning.forEach(c=>{ c.sets=L(c.sets); if(c.fields!=null&&!Array.isArray(c.fields)) c.fields=[];
+    c.sets.forEach(s=>{ if(s.vals!=null&&(typeof s.vals!=="object"||Array.isArray(s.vals))) s.vals={}; }); });
+  w.groups=Array.isArray(w.groups)?w.groups.filter(g=>g&&typeof g==="object"&&Array.isArray(g.items)):[];
+  return w; }
 function mergeWorkouts(a,b){
   const map=new Map();
-  [...(a||[]),...(b||[])].forEach(w=>{ if(!w) return; const key=w.id||(w.date+"_"+w.focus); const ex=map.get(key); if(!ex||(w.date||0)>(ex.date||0)) map.set(key,w); });
+  [...(Array.isArray(a)?a:[]),...(Array.isArray(b)?b:[])].map(normSession).forEach(w=>{ if(!w) return; const key=w.id||(w.date+"_"+w.focus); const ex=map.get(key); if(!ex||(w.date||0)>(ex.date||0)) map.set(key,w); });
   return [...map.values()].sort((x,y)=>(y.date||0)-(x.date||0));
 }
 
@@ -1075,7 +1086,7 @@ async function boot(){
       try{ if(LS) LS.setItem("gym_seeded","1"); }catch(e){}
     }
   }
-  if(cur) STATE.current=cur;
+  if(cur) STATE.current=normSession(cur); // v52: same cleaning as the log
   const tab=await loadKey("gym_tab"); if(tab&&["today","log","prog","gear","set"].includes(tab)) STATE.tab=tab;
   mergeCustomExercises();
   reconcileMode();
@@ -1305,6 +1316,8 @@ function condRounds(proto){ if(!proto) return 1; const s=String(proto);
   let m=s.match(/(\d+)\s*(?:×|x|rounds|rd|sets|intervals|laps|trips|lengths)/i); /* v51: sled "8 lengths" = 8 rows to log (was 1) */ if(m){ const n=+m[1]; if(n>=2&&n<=30) return n; }
   m=s.match(/(\d+)\s*min\s*EMOM/i); if(m){ const n=+m[1]; if(n>=2&&n<=30) return n; }
   m=s.match(/EMOM[^0-9]*(\d+)/i); if(m){ const n=+m[1]; if(n>=2&&n<=30) return n; }
+  /* v52 (queue): a count written after the multiplier, "40s hard / 80s easy × 10" (was 1 row) */
+  m=s.match(/(?:×|\bx)\s*(\d+)\s*(?:rounds?|times)?\s*$/i); if(m){ const n=+m[1]; if(n>=2&&n<=30) return n; }
   return 1; }
 function buildCond(c,duration){ const m=COND_META[c.id]||{}; const fields=m.fields||[{k:"result",l:"Result"}];
   // v51: a coach cardio session can be 10–90 min; the drills' plans exist for 30/45/60, so use the nearest
@@ -2841,10 +2854,9 @@ function renderExercise(ex,idx,editable,w,grouped){
   if(ex.tech) h+=`<div class="ex-tech">▲ ${esc(ex.tech)}</div>`;
   if(ex._prev){ const pv=ex._prev.filter(s=>s.w!==""||s.reps!=="").map(s=>`${s.w||"—"}×${s.reps||"—"}`).join("  "); if(pv) h+=`<div class="hint" style="margin-top:5px;font-family:var(--mono)">last time: ${esc(pv)}</div>`; }
   if(editable){
-    // Card controls trimmed so a card isn't ~1.3 phone screens tall mid-workout: the tools
-    // used DURING the set (timer, Plates, Warmup, Swap) stay visible; How-to, History, Pin
-    // and the Smith/Free-bar choice (changed rarely) moved into "•••". A pinned exercise
-    // shows ★ on the ••• button so the state is still visible at a glance.
+    // v52 (user, 2026-11-23: "put that back"): Smith/Free bar, How-to, History and Pin are on the
+    // card again, in the pre-v47 order. v47 had moved them into "•••" to shorten the card; the
+    // row still wraps at phone width (.ctrls flex-wrap), so nothing runs off the screen.
     const smithChip=(()=>{ const base=exById(ex.id); if(!base||!base.prefEquip) return "";
         const owned=(STATE.equipment||[]).some(x=>x.on&&(x.caps||[]).includes(base.prefEquip));
         if(!owned) return "";
@@ -2855,10 +2867,14 @@ function renderExercise(ex,idx,editable,w,grouped){
     h+=`<div class="ctrls">
       ${grouped?"":`<button class="chip rest" data-action="rest" data-sec="${ex.restSec}" data-key="${ex.id}" data-name="${esc(ex.name)}"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13V9M12 2h0M9 2h6"/></svg>${esc(fmt(restFor(ex)))}</button>`}
       ${(ex.barbell||ex.landmine)?`<button class="chip ${UI.openPlates.has(ex.id)?"on":""}" data-action="plates" data-ex="${idx}"><svg viewBox="0 0 24 24"><path d="M4 8v8M7 6v12M17 6v12M20 8v8M7 12h10"/></svg>Plates</button>`:""}
+      ${smithChip}
       ${warmupRamp(ex)?`<button class="chip ${UI.openWarmup.has(ex.id)?"on":""}" data-action="warmup" data-ex="${idx}"><svg viewBox="0 0 24 24"><path d="M4 14a8 8 0 0116 0M12 6V3M6 8L4 6M18 8l2-2"/></svg>Warmup</button>`:""}
+      ${ytChip(ex.name,ex.id)}
       <button class="chip ${UI.openSwap.has(ex.id)?"on":""}" data-action="swap" data-ex="${idx}"><svg viewBox="0 0 24 24"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>Swap</button>
-      <button class="chip ${UI.moreOpen.has(ex.id)?"on":""}" data-action="more" data-id="${ex.id}" title="More">${pinned?"★ ":""}•••</button>
-    </div>${UI.moreOpen.has(ex.id)?`<div class="ctrls ctrls-more"><span class="more-lab">More</span>${smithChip}${ytChip(ex.name,ex.id)}<button class="chip" data-action="exhist" data-id="${ex.id}"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 14l4-4 3 3 5-6"/></svg>History</button><button class="chip pin ${pinned?"on":""}" data-action="pin" data-id="${ex.id}"><svg viewBox="0 0 24 24"><path d="M12 3l2.5 6 6 .5-4.5 4 1.5 6-5.5-3.5L6 19.5 7.5 13.5 3 9.5l6-.5z"/></svg>${pinned?"Pinned":"Pin"}</button>${feat("notes")?`<button class="chip" data-action="exnote" data-id="${ex.id}">📌 Note</button>`:""}${feat("metro")&&ex.tech&&/tempo/i.test(ex.tech)?`<button class="chip ${METRO.ex===ex.id?"on2":""}" data-action="metro" data-id="${ex.id}">Metronome</button>`:""}${feat("voice")?`<button class="chip" data-action="voicelog" data-ex="${idx}">🎤 Say it</button>`:""}<button class="chip ${recFlag(ex.id)===1?"on":""}" data-action="recmore" data-id="${ex.id}">Recommend +</button><button class="chip ${recFlag(ex.id)===-1?"on":""}" data-action="recless" data-id="${ex.id}">Recommend −</button><button class="chip" data-action="movegroup" data-id="${ex.id}">⇄ Move to group…</button><button class="chip danger" data-action="removeex" data-ex="${idx}"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>Remove exercise</button></div>`:""}`;
+      <button class="chip" data-action="exhist" data-id="${ex.id}"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 14l4-4 3 3 5-6"/></svg>History</button>
+      <button class="chip pin ${pinned?"on":""}" data-action="pin" data-id="${ex.id}"><svg viewBox="0 0 24 24"><path d="M12 3l2.5 6 6 .5-4.5 4 1.5 6-5.5-3.5L6 19.5 7.5 13.5 3 9.5l6-.5z"/></svg>${pinned?"Pinned":"Pin"}</button>
+      <button class="chip ${UI.moreOpen.has(ex.id)?"on":""}" data-action="more" data-id="${ex.id}" title="More">•••</button>
+    </div>${UI.moreOpen.has(ex.id)?`<div class="ctrls ctrls-more"><span class="more-lab">More</span>${feat("notes")?`<button class="chip" data-action="exnote" data-id="${ex.id}">📌 Note</button>`:""}${feat("metro")&&ex.tech&&/tempo/i.test(ex.tech)?`<button class="chip ${METRO.ex===ex.id?"on2":""}" data-action="metro" data-id="${ex.id}">Metronome</button>`:""}${feat("voice")?`<button class="chip" data-action="voicelog" data-ex="${idx}">🎤 Say it</button>`:""}<button class="chip ${recFlag(ex.id)===1?"on":""}" data-action="recmore" data-id="${ex.id}">Recommend +</button><button class="chip ${recFlag(ex.id)===-1?"on":""}" data-action="recless" data-id="${ex.id}">Recommend −</button><button class="chip" data-action="movegroup" data-id="${ex.id}">⇄ Move to group…</button><button class="chip danger" data-action="removeex" data-ex="${idx}"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>Remove exercise</button></div>`:""}`;
     if(UI.moveGroupOpen===ex.id) h+=renderMoveGroup(ex.id,w);
     if(UI.openSwap.has(ex.id)) h+=renderSwap(ex,idx,w);
     if((ex.barbell||ex.landmine)&&UI.openPlates.has(ex.id)) h+=renderPlateCalc(ex);
@@ -2892,7 +2908,7 @@ function renderCondSets(c,ci){
 }
 function renderCondSwap(c,ci,w){
   const owned=ownedCaps(); const inWO=new Set((w.conditioning||[]).map(x=>x.id)); const blocked=new Set(STATE.settings.blocked||[]);
-  const cands=EXERCISES.filter(e=>e.type==="conditioning"&&exAvailable(e,owned)&&e.id!==c.id&&!inWO.has(e.id)&&!blocked.has(e.id));
+  const cands=EXERCISES.filter(e=>e.type==="conditioning"&&exAvailable(e,owned)&&e.id!==c.id&&e.id!==c.base&&!inWO.has(e.id)&&!blocked.has(e.id)); // v52 (queue): a session block (base) no longer offers its own drill
   let h=`<div class="swap">`;
   if(!cands.length) h+=`<div class="hint">No other conditioning options with your current gear.</div>`;
   else cands.forEach(e=>{ h+=`<div class="alt"><div class="an">${esc(e.name)}<small>${COND_STYLE[e.id]==="interval"?"interval":"steady"}${COND_META[e.id]&&COND_META[e.id].weighted?" · weighted":""}</small></div><button class="btn sm" data-action="docondswap" data-ci="${ci}" data-id="${e.id}">Use</button></div>`; });

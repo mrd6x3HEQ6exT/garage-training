@@ -850,12 +850,21 @@ await (async()=>{
   T("layout: Today's session is above Recovery readiness", h.indexOf("Today’s session")>=0&&h.indexOf("Today’s session")<h.indexOf("Recovery readiness"));
   T("layout: readiness collapsed by default (no grid)", !h.includes('class="stack-grid"'));
   UI.rdOpen=true; renderToday(); T("layout: readiness grid shows when opened", global.viewHTML.includes('class="stack-grid"')); UI.rdOpen=false;
-  // 10: History / Pin live in ••• (not on the card until it is opened); Swap stays visible
-  renderToday(); h=global.viewHTML; const ex0=STATE.current.exercises[0];
+  // 10 (v52, user 2026-11-23 "put that back"): Swap, How-to, History and Pin are on the card
+  // without opening •••, and opening ••• doesn't show them twice
+  renderToday(); h=global.viewHTML; const ex0=STATE.current.exercises[0]; const cnt=(s,x)=>s.split(x).length-1;
   T("layout: Swap stays on the card", h.includes('data-action="swap"'));
-  T("layout: History and Pin moved into •••", !h.includes('data-action="exhist" data-id="'+ex0.id+'"')&&!h.includes('data-action="pin" data-id="'+ex0.id+'"'));
+  T("v52: How-to, History and Pin are on the card again (no ••• needed)", h.includes('data-action="howto" data-id="'+ex0.id+'"')&&h.includes('data-action="exhist" data-id="'+ex0.id+'"')&&h.includes('data-action="pin" data-id="'+ex0.id+'"'));
   UI.moreOpen.add(ex0.id); renderToday();
-  T("layout: History and Pin appear in the card's •••", global.viewHTML.includes('data-action="exhist" data-id="'+ex0.id+'"')&&global.viewHTML.includes('data-action="pin" data-id="'+ex0.id+'"'));
+  T("v52: opening ••• doesn't repeat them", cnt(global.viewHTML,'data-action="howto" data-id="'+ex0.id+'"')===1&&cnt(global.viewHTML,'data-action="exhist" data-id="'+ex0.id+'"')===1&&cnt(global.viewHTML,'data-action="pin" data-id="'+ex0.id+'"')===1&&global.viewHTML.includes('data-action="removeex"'));
+  UI.moreOpen.delete(ex0.id);
+  { const sm=STATE.equipment.find(x=>(x.caps||[]).includes("smith")); const smWas=sm&&sm.on; if(sm) sm.on=true;
+    const sw=STATE.current; STATE.current={id:"smt",date:Date.now(),focus:"push",focusName:"Push",duration:45,mode:"strength",exercises:[buildLoggable(ob("bb_bench"))],conditioning:[],groups:[{type:"straight",items:["bb_bench"]}],note:""};
+    renderToday(); const hs=global.viewHTML;
+    T("v52: the Smith / Free bar switch is on the card (Smith on in Gear)", !!sm&&/data-action="smithtoggle" data-id="bb_bench"/.test(hs)&&hs.indexOf('data-action="smithtoggle"')<hs.indexOf('class="ctrls ctrls-more"')+(hs.includes('ctrls-more')?0:1e9));
+    if(sm) sm.on=false; renderToday(); T("v52: no Smith switch when the Smith is switched off in Gear", !global.viewHTML.includes('data-action="smithtoggle"'));
+    if(sm) sm.on=smWas; STATE.current=sw; renderToday(); }
+  T("v52: card buttons keep the pre-v47 order (timer, Plates, Smith, Warmup, How-to, Swap, History, Pin, •••)", /\$\{smithChip\}\s*\$\{warmupRamp[\s\S]{0,400}?\$\{ytChip\(ex\.name,ex\.id\)\}\s*<button[^>]*data-action="swap"[\s\S]{0,300}?data-action="exhist"[\s\S]{0,400}?data-action="pin"[\s\S]{0,500}?data-action="more"/.test(__html));
   // 11: a straight set's header shows the same rest as its timer (was hardcoded "rest 2:00")
   const sg=STATE.current.groups.find(g=>g.type==="straight");
   if(sg){ const le=STATE.current.exercises.find(e=>e.id===sg.items[0]);
@@ -1359,6 +1368,30 @@ await (async()=>{
   const ps=(coachBrief("checkin").match(/Planned now[^\n]*/)||[""])[0];
   T("QA51: on Get stronger the brief names the lifts that stay at 10–15 reps", /Always 10–15 reps on this goal: Face pull/i.test(ps)||/Always 10–15 reps on this goal: [^\n]*face/i.test(ps), ps);
   STATE.settings=saved.s; STATE.workouts=saved.wk; STATE.current=saved.cur; STATE.templates=saved.tpl; STATE.equipment=saved.eq; mergeCustomExercises(); }
+// --- v52 queue: damaged sessions cleaned on the way in; cardio Swap; count after the multiplier ---
+{ const saved={s:JSON.parse(JSON.stringify(STATE.settings)),wk:STATE.workouts,cur:STATE.current,tab:STATE.tab}; const D=864e5, now=Date.now();
+  const good={id:"g1",date:now-2*D,focus:"push",focusName:"Push",exercises:[{id:"bb_bench",scheme:"3 × 8–12",sets:[{w:"135",reps:"10",done:true}]}],conditioning:[{id:"bike_ss",name:"Echo Bike steady",sets:[{done:true,vals:{time:"10:00"}}]}],groups:[{type:"straight",items:["bb_bench"]}]};
+  const goodJSON=JSON.stringify(good);
+  const bad=[{id:"m1",date:now-1*D,focus:"push",focusName:"P",exercises:{0:{}},conditioning:"x",groups:5},
+    {id:"m2",date:now-1.5*D,focus:"bike",focusName:"B",cardio:true,exercises:[null,{id:"bb_row",sets:"no"}],conditioning:[null,{id:"ski_ss",sets:{a:1}},{id:"rope",sets:[null,{done:true,vals:"bad"}],fields:"f"}],groups:[null,{items:"x"}]},
+    null,"junk",[1,2]];
+  STATE.workouts=[]; STATE.current=null;
+  const ok=importData(JSON.stringify({workouts:[JSON.parse(goodJSON)].concat(bad)}));
+  T("v52: a backup with damaged sessions imports; junk entries dropped", ok!==false&&STATE.workouts.length===3&&STATE.workouts.every(w=>Array.isArray(w.exercises)&&Array.isArray(w.conditioning)&&Array.isArray(w.groups)), STATE.workouts.length+" sessions");
+  T("v52: a valid session comes through unchanged", JSON.stringify(STATE.workouts.find(w=>w.id==="g1"))===goodJSON);
+  const m2=STATE.workouts.find(w=>w.id==="m2");
+  T("v52: damaged fields become lists; non-objects dropped", m2.exercises.length===1&&Array.isArray(m2.exercises[0].sets)&&m2.conditioning.length===2&&m2.conditioning.every(c=>Array.isArray(c.sets))&&m2.conditioning[1].sets.length===1&&typeof m2.conditioning[1].sets[0].vals==="object"&&Array.isArray(m2.conditioning[1].fields)&&m2.groups.length===0);
+  let err=null; ["today","log","prog"].forEach(t=>{ STATE.tab=t; try{ render(); }catch(e){ err=(err||"")+t+": "+e.message+" "; } });
+  try{ readiness(); coachBrief("checkin"); }catch(e){ err=(err||"")+"brief: "+e.message; }
+  T("v52: Today, Log, Progress, recovery and the coach brief work with them", err===null, err);
+  T("v52: a damaged saved current workout is cleaned on boot", /if\(cur\) STATE\.current=normSession\(cur\);/.test(__html)&&normSession({exercises:"x"}).exercises.length===0&&normSession("x")===null);
+  // cardio Swap doesn't offer the block's own drill
+  const blkC={id:"cc_9",base:"ski_ss",custom:true,name:"Steady",sets:[]};
+  const sw=renderCondSwap(blkC,0,{conditioning:[blkC]});
+  T("v52: a session block's Swap list doesn't offer its own drill", !sw.includes('data-id="ski_ss"')&&sw.includes('data-action="docondswap"'));
+  // a count written after the multiplier
+  T("v52: '40s hard / 80s easy × 10' gives 10 rows; earlier forms unchanged", condRounds("40s hard / 80s easy × 10")===10&&condRounds("30s on / 30s off x 8 rounds")===8&&condRounds("8 × 100 m")===8&&condRounds("1000 m for time")===1&&condRounds("12 min steady RPE 6")===1&&condRounds("6 min EMOM — 5/side")===6, [condRounds("40s hard / 80s easy × 10"),condRounds("30s on / 30s off x 8 rounds")].join());
+  STATE.settings=saved.s; STATE.workouts=saved.wk; STATE.current=saved.cur; STATE.tab=saved.tab; }
 STATE.settings.goal="general";
 ["today","log","prog","gear","set"].forEach(t=>{STATE.tab=t;try{render();}catch(e){T("tab "+t,false,e.message);}});
 console.log("\n"+pass+" passed · "+fail+" failed"+(fail?"  ← DO NOT SHIP":"  — clear to ship"));
