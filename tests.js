@@ -417,6 +417,9 @@ T("regression: render errors", rerr===0, rerr);
   T("v53: every copy of a heart-rate default is the same", mx.length>=3&&rs.length>=3&&mx.every(v=>v===NUM_SETTINGS.hrMax[2])&&rs.every(v=>v===NUM_SETTINGS.hrRest[2]), mx.length+" and "+rs.length+" copies");
   const a=STATE.settings.hrMax, b=STATE.settings.hrRest; STATE.settings.hrMax=null; STATE.settings.hrRest=null;
   T("v53: heart-rate zones still work before you enter your numbers", hrMax()===NUM_SETTINGS.hrMax[2]&&hrRest()===NUM_SETTINGS.hrRest[2]&&hrZone(5)[1]===hrMax()&&hrZone(1)[0]>hrRest(), hrZone(1)+" / "+hrZone(5));
+  { const box={dataset:{set:"hrMax"},value:""}, leave=()=>(global.__on.change||[]).forEach(f=>f({target:{closest:q=>q==="[data-set]"?box:null}}));
+    leave(); T("v53: emptying a heart-rate box that was never set saves nothing", STATE.settings.hrMax==null&&box.value===String(NUM_SETTINGS.hrMax[2]), STATE.settings.hrMax+" / "+box.value);
+    box.value="200"; leave(); T("v53: a typed heart-rate number is saved", STATE.settings.hrMax===200, STATE.settings.hrMax); }
   STATE.settings.hrMax=a; STATE.settings.hrRest=b; }
 // --- v41 same-focus rotation (reads real recentSameFocusIds / recW flags) ---
 { const savedW=STATE.workouts, savedR=STATE.settings.recWeights;
