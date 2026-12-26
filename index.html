@@ -1708,7 +1708,7 @@ function renderMuscleMap(w){
   const rows=Object.keys(load).sort((a,b)=>load[b]-load[a]); if(!rows.length) return "";
   const maxL=Math.max(...rows.map(m=>load[m]));
   const tired=rows.filter(m=>(r[m]!=null?r[m]:1)<0.5);
-  let h=`<div class="mmap"><div class="mmap-h"><span class="eyebrow">Muscles worked today</span><span class="hint">tag = last trained</span></div>`;
+  let h=`<div class="mmap"><div class="mmap-h"><span class="eyebrow">Muscles in this workout</span><span class="hint">tag = last trained</span></div>`;
   rows.forEach(m=>{ const rr=r[m]!=null?r[m]:1; const cls=rr>=.75?"fresh":rr>=.4?"mid":"tired";
     const days=last[m]!=null?Math.floor((now-last[m])/86400000):null; const ago=days==null?"fresh":days<=0?"today":days===1?"1d":days+"d";
     const pct=Math.max(14,Math.round((load[m]/maxL)*100));
@@ -1805,6 +1805,9 @@ const JOB_GROUPS={
   bar_bench:["bb_bench","bb_incl","bb_decl","cgbp"],
   bench_variant:["bb_bench","bb_incl","bb_decl","cgbp","db_bench","db_incl","db_sa_bench"]};
 const NO_HINGE=new Set(["pull","upper"]); // hinges stay on Lower days
+// big (compound) lifts per workout: 2, or 1 on a 30-minute day. Upper gets one more, because a big press, a
+// pull-up or pulldown, and a barbell row each need a slot.
+const compCapFor=(focus,duration)=>((duration||45)>=45?2:1)+(focus==="upper"?1:0);
 const isoCapFor=(focus,duration)=>focus==="custom"||focus==="core"?99:(focus==="lower"?3:2)+((duration||45)>=60?1:0);
 // "press" is derived (isPress), not listed: at most 3 pressing lifts per session, so the order
 // can always keep them from running 3 in a row (4 presses on 60-min Push days could not be).
@@ -1817,9 +1820,9 @@ function jobCap(j){ return JOB_CAPS[j]!=null?JOB_CAPS[j]:JOB_CAP; }
 const _mhPri=(e,m)=>(e.primary||[]).includes(m);
 const KNEE_FLEX=["nordic","ghr"]; // hamstrings at the knee: squats and deadlifts don't grow them, so every Lower day has one
 const _isPull=e=>e.role!=="isolation"&&_mhPri(e,"back")&&(e.pattern==="vert_pull"||jobsOf(e.id).includes("rows"));
-const _isArm=e=>e.role==="isolation"&&(_mhPri(e,"triceps")||_mhPri(e,"biceps"));
+const _isArm=e=>e.role!=="compound"&&(_mhPri(e,"triceps")||_mhPri(e,"biceps")); // close-grip bench and triceps dips count: they work chest and shoulders too
 // which arm muscle an Upper day trains: the one with fewer sets in the last 7 days
-function armDue(){ const v=weeklyVolume(7); return (v.triceps||0)<=(v.biceps||0)?"triceps":"biceps"; }
+function armDue(){ const v=weeklyVolume(7); const d=(v.triceps||0)-(v.biceps||0); return d<0||(d===0&&Math.random()<0.5)?"triceps":"biceps"; }
 const MUST_HAVES={
   push:[
     {need:"chest press",ok:l=>l.some(e=>e.pattern==="horiz_push"&&e.role==="compound"),pick:e=>e.pattern==="horiz_push"&&e.role==="compound"},
@@ -1863,7 +1866,9 @@ function migratePlanFoci(plan){ let changed=false; if(!plan) return false;
   return changed; }
 // v52: "Give me something different" (opts.avoid = the lifts in the plan on screen, opts.seen = lifts from
 // earlier plans today) really changes it: at least half of the lifts are new, pins aside.
-function generate(focusKey,duration,mode,opts){ const avoid=opts&&opts.avoid; if(!avoid||!avoid.size) return generateOnce(focusKey,duration,mode,opts);
+// A new plan also never repeats more than half of the last session of the same day.
+function generate(focusKey,duration,mode,opts){ let avoid=opts&&opts.avoid; const asked=!!(avoid&&avoid.size);
+  if(!asked){ const last=STATE.workouts.find(w=>w&&!w.ref&&w.focus===focusKey&&(w.exercises||[]).length); if(!last||focusKey==="custom") return generateOnce(focusKey,duration,mode,opts); avoid=new Set(last.exercises.map(e=>e.id)); }
   const pins=new Set(STATE.settings.pinned||[]); let best=null, bestShare=2;
   for(let i=0;i<10&&bestShare>0.5;i++){ const w=generateOnce(focusKey,duration,mode,opts); const ids=w.exercises.map(e=>e.id).filter(id=>!pins.has(id)); if(!ids.length) return w;
     const share=ids.filter(id=>avoid.has(id)).length/ids.length; if(share<bestShare){ bestShare=share; best=w; } }
@@ -1948,7 +1953,7 @@ function generateOnce(focusKey,duration,mode,opts){ opts=opts||{};
     return canLoad?2.6:1; };
   const recentPats=recentPatterns(2);
   const patVariety=e=>{ const n=recentPats[e.pattern]||0; return n>=2?0.35:n===1?0.7:1; };
-  const compCap=duration>=45?2:1;
+  const compCap=compCapFor(focusKey,duration);
   pool.forEach(e=>{ delete e._dropPct; delete e._tech; });
   const simBlocked=new Set();
   const _add0=add; add=(e)=>{ if(!e) return; if(simBlocked.has(e.id)) return; _add0(e); simFamilyOf(e.id).forEach(x=>simBlocked.add(x)); };
@@ -1993,7 +1998,7 @@ function generateOnce(focusKey,duration,mode,opts){ opts=opts||{};
   // simulated years neither was ever generated (Low back sat under its weekly target).
   // Glute isolation (kickback, pull-through) is NOT exempted: glutes are already over target.
   const patExempt=e=>{ const p=(e.primary||[])[0]; return p==="triceps"||(p==="erectors"&&e.role!=="compound")||KNEE_FLEX.includes(e.id); }; // v52: the nordic / glute-ham slot is on top of the hinge
-  const TRI_PRESS_W=0.35;
+  const TRI_PRESS_W=0.7; // v52: was 0.35, which kept close-grip bench and triceps dips to 1 plan in 100
   const patCount=p=>chosen.filter(x=>x.pattern===p&&!patExempt(x)).length;
   const patLimit=sCount>=8?3:2;
   // v52: on Pull, rows and rear-delt work share one pattern; with room for two, every fill slot went to the cable upright row
@@ -2043,7 +2048,7 @@ function generateOnce(focusKey,duration,mode,opts){ opts=opts||{};
     pool.filter(e=>pinned.has(e.id)&&hitsFocus(e)&&e.role==="compound"&&!chosen.includes(e))
         .forEach(e=>{ if(compCount()<compCap&&chosen.length<sCount) add(e); });
   }
-  if(!isCore){ for(const pat of f.anchors){ if(compCount()>=compCap||chosen.length>=Math.min(2,sCount)) break; let ac=pool.filter(e=>(pat==="press"?isPress(e):pat==="pull"?_isPull(e):e.pattern===pat)&&e.role==="compound"&&!chosen.includes(e)&&jobOK(e)); if(ac.length<2&&(MUST_HAVES[focusKey]||[]).length&&pat==="vert_push") continue; /* v52: a single big overhead press left would be in every plan; the must-have below picks among all of them */ const safe=ac.filter(injOK); if(safe.length) ac=safe; add(pickFrom(ac)); } }
+  if(!isCore){ for(const pat of f.anchors){ if(compCount()>=compCap||chosen.length>=Math.min(2,sCount)) break; let ac=pool.filter(e=>(pat==="press"?isPress(e):pat==="pull"?_isPull(e):e.pattern===pat)&&e.role==="compound"&&!chosen.includes(e)&&jobOK(e)); if(ac.length<2&&(MUST_HAVES[focusKey]||[]).length&&pat==="vert_push") continue; if(focusKey==="lower"&&pat==="hinge"){ const hm=ac.filter(e=>_mhPri(e,"hams")||!simFamilyOf(e.id).includes("bb_rdl")); if(hm.length) ac=hm; } /* v52: a rack pull took the hinge slot and shut out every hamstring hinge (one per workout) */ /* a single big overhead press left would be in every plan; the must-have below picks among all of them */ const safe=ac.filter(injOK); if(safe.length) ac=safe; add(pickFrom(ac)); } }
   // pinned non-compounds (accessories/isolation/core) — capped like anything else
   pool.filter(e=>pinned.has(e.id)&&(isCore?((e.primary||[]).includes("core")||(e.secondary||[]).includes("core")):hitsFocus(e))&&!chosen.includes(e))
       .forEach(e=>{ if(chosen.length<sCount&&(e.role!=="compound"||compCount()<compCap)) add(e); });
@@ -2297,7 +2302,7 @@ function cutWeight(e,wv){ const cls=implClass(e); const target=wv*0.9;
 // The nearest weight to `target` you can really load, never above max: 5 lb steps where the plates allow
 // it, dumbbells / kettlebells / vests you own, never under the bar. null = nothing fits.
 // A lift done on the Smith is plate-loaded even when its free version holds a dumbbell (seated calf raise).
-const loadCapOf=d=>prefEquipActive(d)&&isBarbellEx(d)?null:d.loadCap;
+const loadCapOf=d=>prefEquipActive(d)&&isBarbellEx(d)&&d.loadCap!=="vest"?null:d.loadCap; // (the inverted row hangs from the bar: its weight is always the vest)
 function loadNear(d,target,max){ if(!(target>0)) return null; const near=L=>{ const c=L.filter(x=>x<=max+1e-9); return c.length?c.reduce((a,b)=>Math.abs(b-target)<Math.abs(a-target)?b:a):null; }; const lc=loadCapOf(d);
   if(ADDED_LOAD(lc)){ const L=capLoads(lc); return L&&L.length?near(L):Math.min(max,round5(target)); }
   if(isBarbellEx(d)){ const bar=barWeightFor(d); const r=round5(target); if(r>=bar&&r<=max&&loadableBar(r,bar)) return r; let best=null;
@@ -2516,7 +2521,7 @@ function swapCandidates(exData,w){
     // v46: COACHING.md §6 — no two exercises on the same main muscle in one circuit; and the
     // session compound cap (was unenforced: a swap made 3 compounds on 9% of simulated swaps)
     if(others.some(o=>(o.primary||[]).some(m=>m!=="core"&&(e.primary||[]).includes(m)))) return false;
-    if(e.role==="compound"&&w.focus!=="core"&&otherAll.filter(o=>o.role==="compound").length>=((w.duration||45)>=45?2:1)) return false;
+    if(e.role==="compound"&&w.focus!=="core"&&otherAll.filter(o=>o.role==="compound").length>=compCapFor(w.focus,w.duration)) return false;
     if(NO_HINGE.has(w.focus)&&e.pattern==="hinge") return false;
     if(e.role==="isolation"&&base.role!=="isolation"&&otherAll.filter(o=>o.role==="isolation").length>=isoCapFor(w.focus,w.duration)) return false;
     if(e.role==="compound"){ if(others.some(o=>o.role==="compound")) return false;
@@ -3001,6 +3006,8 @@ function renderPlanCard(){ const sel=selectedFocus(), F=FOCI[sel], w=todaysPlan(
   if(UI.pickOpen) h+=renderPicker(sel);
   return h+`</div>`; }
 // Everything about the coach in one card: the reply to import, the weekly check-in, due notes, the block
+// during a workout: only what helps right now
+function renderCoachRow(){ return feat("coach")?`<div class="panel coachcard"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1 1 90px">Your coach</b><button class="btn" data-action="coachaskmenu">Ask</button><button class="btn" data-action="coachimport">Import reply</button></div></div>`:""; }
 function renderCoachCard(){ if(!feat("coach")) return ""; const now=Date.now(), c=coachSt(), pending=replyPending(now), due=!pending&&checkinDue(now), dn=(pending||due)?[]:dueNotes(now);
   const last=c.lastCheckin?dayStart(now)-dayStart(c.lastCheckin):null, lastTxt=last==null?"":last<=0?"last: today":last<DAY_MS*1.5?"last: yesterday":last<DAY_MS*6.5?"last: "+new Date(c.lastCheckin).toLocaleDateString(undefined,{weekday:"long"}):"last: "+shortDate(c.lastCheckin);
   const sub=pending?"Copy your coach's whole reply in the Claude app, then paste it here. You see every change before anything is applied.":due?"Your weekly check-in is due. Send your week, then import the reply here.":dn.length?"Due for review:<br>"+dn.slice(0,3).map(n=>"• "+esc(n.text)).join("<br>")+(dn.length>3?"<br>+ "+(dn.length-3)+" more":""):"";
@@ -3047,7 +3054,7 @@ function renderToday(){
 
   html+=renderWeekNote();
   if(STATE.current){ if(feat("ghost")&&STATE.current.startedAt){ const prev=STATE.workouts.find(x=>!x.ref&&x.focus===STATE.current.focus); if(prev){ const pd=prev.exercises.reduce((a,e)=>a+(e.sets||[]).filter(s=>s.done).length,0); const cd=STATE.current.exercises.reduce((a,e)=>a+(e.sets||[]).filter(s=>s.done).length,0); const el=Math.round((Date.now()-STATE.current.startedAt)/60000); const pm=prev.actualSec?Math.round(prev.actualSec/60):null; html+=`<div class="ghostline">👻 you: ${cd} sets · ${el} min &nbsp;|&nbsp; last ${esc(prev.focusName||prev.focus)}: ${pd} sets${pm?` · ${pm} min`:""}</div>`; } }
-    html+=renderFold(STATE.current)+renderWorkout(STATE.current,true)+renderCoachCard()+rdHtml+tplHtml+nudge; }
+    html+=renderFold(STATE.current)+renderWorkout(STATE.current,true)+(STATE.current.startedAt?renderCoachRow():renderCoachCard())+rdHtml+tplHtml+nudge; }
   else html+=renderPlanCard()+renderCoachCard()+nudge+tplHtml+rdHtml;
   view.innerHTML=html;
   if(STATE.current&&STATE.current.startedAt){ startWoTimer(); requestWake(); } else { stopWoTimer(); releaseWake(); }
@@ -3102,7 +3109,7 @@ function renderWorkout(w,editable){
   const idxById={}; w.exercises.forEach((e,i)=>idxById[e.id]=i);
   const doneN=w.exercises.filter(exAllDone).length, tot=w.exercises.length, started=!!w.startedAt;
   let html=`<div class="panel wo"><div class="wo-head"><div><div class="eyebrow">${editable?(started?"Workout":"Not started yet"):new Date(w.date).toLocaleDateString()}</div><div class="wo-title">${esc(w.focusName)}</div></div>${editable?`<div class="wo-prog">${started?`<b id="woElapsed" class="mono">${fmt((Date.now()-w.startedAt)/1000)}</b>`:""}<span class="mono">${tot?doneN+" of "+tot:(w.conditioning||[]).length+" drill"+((w.conditioning||[]).length===1?"":"s")}</span></div>`:""}</div>`;
-  if(!editable||!started) html+=`<div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0 4px"><span class="tag amber">${w.duration} min</span><span class="tag steel">${w.cardio?(w.hardDay?"Intervals":"Steady state"):(w.mode==="circuit"?"Circuits":"Normal sets")}</span><span class="tag">${w.cardio?`${w.conditioning.length} drill${w.conditioning.length===1?"":"s"}`:`${tot} lifts`}</span></div>`;
+  if(!editable||!started) html+=`<div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0 4px"><span class="tag amber">${w.duration} min</span><span class="tag steel">${w.cardio?(w.hardDay?"Intervals":"Steady state"):(w.mode==="circuit"?"Circuits":"Normal sets")}</span><span class="tag">${w.cardio?`${w.conditioning.length} drill${w.conditioning.length===1?"":"s"}`:`${tot} lift${tot===1?"":"s"}`}</span></div>`;
   if(editable){ const rc=(w.exercises.find(e=>e.retCut)||{}).retCut, ret=rc&&rc.pct; if(ret&&!w.cardio) html+=`<div class="planret">Coming back: about ${ret}% of your normal weights today</div>`;
     html+=`<div class="row" style="margin:8px 0 2px;gap:8px;flex-wrap:wrap">${started?"":`<button class="btn primary block big" data-action="startwo" style="flex:1 1 100%">Start workout</button>`}
       <button class="chip hr ${HR.connected&&HR.bpm?"live":(HR.wasConnected&&!HR.connected?"reconn":"off")}" id="hrChip" data-action="connecthr"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.35-7-9a4 4 0 017-2.65A4 4 0 0119 11c0 4.65-7 9-7 9z"/></svg>${HR.connected&&HR.bpm?`<b class="mono" style="color:var(--ink)">${HR.bpm}</b>&nbsp;bpm`:(HR.wasConnected&&!HR.connected?`<b style="color:var(--amber)">Reconnect HR</b>`:`<b style="color:var(--cold)">Connect HR</b>`)}</button></div>`;
@@ -4507,7 +4514,8 @@ function importData(json){
   IMPORT_NOTICE=""; let d; try{ d=JSON.parse(json); }catch(e){ return false; }
   if(!d||typeof d!=="object"||Array.isArray(d)) return false;
   // v52: a file that isn't from this app says so instead of "Imported"
-  if(!(Array.isArray(d.workouts)&&d.workouts.every(w=>w&&typeof w==="object"))&&!(d.settings&&typeof d.settings==="object"&&!Array.isArray(d.settings)&&(d.settings.goal||d.settings.mode||d.settings.daysPerWeek||d.settings.coach||d.settings.feat||d.settings.plan))&&!(Array.isArray(d.equipment)&&d.equipment.some(e=>e&&e.id&&Array.isArray(e.caps)))) return false;
+  const own=(o,ks)=>o&&typeof o==="object"&&!Array.isArray(o)&&ks.some(k=>Object.prototype.hasOwnProperty.call(o,k));
+  if(!(Array.isArray(d.workouts)&&(!d.workouts.length||d.workouts.some(w=>own(w,["exercises","conditioning","focus"]))))&&!own(d.settings,Object.keys(STATE.settings).concat(["customExercises","plan","coach","goal","recWeights","exNotes"]))&&!(Array.isArray(d.equipment)&&d.equipment.some(e=>e&&e.id&&Array.isArray(e.caps)))) return false;
   if(d.settings&&typeof d.settings==="object") cleanNumSettings(d.settings);
   if(Array.isArray(d.workouts)){
     // Restored backups can predate the legs_quad/legs_post -> lower merge; migrate on the

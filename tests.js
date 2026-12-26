@@ -234,7 +234,7 @@ const EXCL=new Set(["bench","barbell","rack","trapbar","landmine","cable_high","
 let conflicts=0,runs=0,rerr=0,uneven=0,overComp=0;
 for(const g of Object.keys(GOALS)){STATE.settings.goal=g; for(const f of Object.keys(FOCI)){for(const dd of [30,45,60]){for(const md of ["strength","circuit"]){
   const wk=generate(f,dd,md);runs++; try{renderWorkout(wk,true);}catch(e){rerr++;}
-  const cap=dd>=45?2:1; if(wk.exercises.filter(e=>ob(e.id).role==="compound").length>cap) overComp++;
+  const cap=compCapFor(f,dd); if(wk.exercises.filter(e=>ob(e.id).role==="compound").length>cap) overComp++;
   wk.groups.filter(x=>x.items.length>1).forEach(x=>{const c=x.items.map(id=>{const e=wk.exercises.find(y=>y.id===id);return e?e.sets.filter(s=>!s.drop).length:0;});if(new Set(c).size>1)uneven++;});
   for(const x of wk.groups){const seen=new Set();for(const id of x.items){for(const s of exStations(ob(id))){if(EXCL.has(s)||s==="benchrack"){if(seen.has(s))conflicts++;seen.add(s);}}}}
 }}}}
@@ -335,7 +335,7 @@ T("regression: render errors", rerr===0, rerr);
 // saved history (openHowto reads GUIDES[id] for logged workouts). Prevents orphan re-growth. ---
 { const live=new Set(EXERCISES.map(e=>e.id));
   const histIds=new Set(); (SEED_DATA.workouts||[]).forEach(w=>{ (w.exercises||[]).forEach(e=>histIds.add(e.id)); (w.conditioning||[]).forEach(c=>histIds.add(c.id)); });
-  const stray=Object.keys(GUIDES).filter(k=>!live.has(k)&&!histIds.has(k));
+  const stray=Object.keys(GUIDES).filter(k=>!live.has(k)&&!histIds.has(k)&&!GONE_V52.includes(k)); // v52: lifts removed in v52 can be in your log, which still opens their how-to
   T("GUIDES: no orphaned guide keys (not live, not in history)", stray.length===0, stray.join(",")); }
 // --- interval lap count drives time: condProtoMin scales with the live set count ---
 { const c={proto:"8 × 20s hard / 10s rest",sets:new Array(8).fill(0).map(()=>({}))};
@@ -413,9 +413,10 @@ T("regression: render errors", rerr===0, rerr);
   T("rotation: (+) recommend-more lifts are exempt", !s.has("bb_bench"));
   T("rotation: custom focus has no rotation set", recentSameFocusIds("custom").size===0);
   T("rotation: no prior session → empty set", recentSameFocusIds("pull").size===0);
-  // generator honors it: with the last push session holding db_ohp, 40 push generations never repeat it
-  let rep=0; for(let i=0;i<40;i++){ const w=generate("push",45,"strength"); if(w.exercises.some(e=>e.id==="db_ohp"||e.id==="skull")) rep++; }
-  T("rotation: generate() skips last push session's non-(+) lifts", rep===0, rep+"/40");
+  // v52: recency is a weight, not a ban (the ban made the same few lifts alternate): a lift done yesterday
+  // comes up far less than the same lift when it is weeks old
+  const now=Date.now(), at=d=>{ STATE.workouts=[{id:"p1",date:now-d*864e5,focus:"push",exercises:["db_ohp","skull"].map(id=>({id,sets:[{w:"40",reps:"8",done:true}]})),conditioning:[],groups:[]}]; let r=0; for(let i=0;i<120;i++) r+=generate("push",45,"strength").exercises.filter(e=>e.id==="db_ohp"||e.id==="skull").length; return r; };
+  const r1=at(1), r30=at(30); T("rotation: lifts from yesterday come up under half as often as weeks-old ones", r1<r30*0.5&&r30>20, r1+" vs "+r30);
   STATE.workouts=savedW; STATE.settings.recWeights=savedR; }
 // --- v44 coaching fixes (circuit goal so grouping is exercised) ---
 { const savedGoal=STATE.settings.goal; STATE.settings.goal="weight";
@@ -446,8 +447,8 @@ T("regression: render errors", rerr===0, rerr);
 { const savedGoal=STATE.settings.goal; STATE.settings.goal="weight";
   T("v46: weight goal embeds core and runs 6–10 on big lifts", goalDef().skipCoreEmbed===false&&goalDef().scheme.compound[0]==="6–10");
   let miss=0, missWhy="", noCore=0, same=0, sameWhy="", n=0;
-  for(const f of ["push","pull","lower"]) for(let i=0;i<40;i++){ n++; const w=generate(f,45,"strength"); const defs=w.exercises.map(e=>ob(e.id));
-    const m=(MUST_HAVES[f]||[]).filter(x=>x.need!=="2nd hamstring exercise"&&!x.ok(defs)).map(x=>x.need); // listed must-haves only (same as audit.js) if(m.length){ miss++; missWhy=missWhy||f+": "+m.join(","); }
+  for(const f of ["upper","push","pull","lower"]) for(let i=0;i<40;i++){ n++; const w=generate(f,45,"strength"); const defs=w.exercises.map(e=>ob(e.id));
+    const m=(MUST_HAVES[f]||[]).filter(x=>!x.ok(defs)).map(x=>x.need); if(m.length){ miss++; missWhy=missWhy||f+": "+m.join(","); }
     if(!defs.some(d=>(d.primary||[]).includes("core"))) noCore++;
     (w.groups||[]).forEach(g=>{ const seen={}; g.items.map(ob).forEach(d=>(d.primary||[]).forEach(k=>{ if(k==="core") return; if(seen[k]){ same++; sameWhy=sameWhy||g.items.join("+"); } seen[k]=1; })); }); }
   T("v46: every Push/Pull/Lower (45 min) has all must-haves", miss===0, miss+"/"+n+" "+missWhy);
@@ -469,17 +470,17 @@ T("regression: render errors", rerr===0, rerr);
   s.recWeights.hip_thrust=1; T("v46: prefs cleanup runs once (a later (+) on hip thrust sticks)", migratePrefsV46(s)===false&&s.recWeights.hip_thrust===1); }
 // --- v45: presses, planner migration, Lower quads at 45, swaps follow the rules ---
 { // the user's in-progress Push session (2026-10-19): Smith incline, push press, close-grip bench, then 2 triceps moves
-  const real=["bb_incl","bb_push_press","cgbp","pushdown_bar","lat_raise","cable_oh_ext"].map(ob);
+  const real=["bb_incl","db_ohp","cgbp","pushdown","lat_raise","cable_oh_ext"].map(ob);
   T("v45: close-grip bench is triceps + barbell press + bench variant", ["triceps","barbell_press","bench_variant"].every(j=>jobsOf("cgbp").includes(j)), jobsOf("cgbp").join(","));
-  T("v45: the user's session breaks the press rules (fixture proves the checks)", pressRun(real)>=3&&!jobsOK(real.slice(0,2),ob("cgbp")));
+  T("v45: the user's session breaks the press rules (fixture proves the checks)", pressRun(real)>=3&&!jobsOK(real.slice(0,1),ob("cgbp")));
   let run3=0, bench2=0, bar3=0, tri3=0, n=0;
   for(const [f,d] of [["push",45],["push",60],["custom",60]]) for(let i=0;i<50;i++){ n++; const w=generate(f,d,"strength");
     const order=[]; (w.groups||[]).forEach(g=>g.items.forEach(id=>order.push(ob(id))));
     if(pressRun(order)>=3) run3++;
     const cnt=j=>order.filter(x=>jobsOf(x.id).includes(j)).length;
-    if(cnt("bench_variant")>1) bench2++; if(cnt("barbell_press")>2) bar3++; if(cnt("triceps")>2) tri3++; }
+    if(cnt("bar_bench")>1||cnt("bench_variant")>2) bench2++; if(cnt("barbell_press")>2) bar3++; if(cnt("triceps")>2) tri3++; }
   T("v45: never 3 pressing lifts in a row", run3===0, run3+"/"+n);
-  T("v45: at most 1 bench-press variant", bench2===0, bench2+"/"+n);
+  T("v52: at most 1 barbell bench and 2 bench variants", bench2===0, bench2+"/"+n);
   T("v45: at most 2 barbell/Smith presses", bar3===0, bar3+"/"+n);
   T("v45: at most 2 triceps exercises (close-grip counts)", tri3===0, tri3+"/"+n);
   // planner: {am,pm} objects with pre-merge names migrate, on boot (via helper) and on import
@@ -728,8 +729,8 @@ await (async()=>{
   const pr=buildLoggable(ob("bb_pause_row"));
   T("start: never-logged row gets a weight from your barbell row", !!pr.startHint&&pr.startHint.from==="bb_row"&&+pr.sets[0].w>0&&pr.sets[0].suggested===true, JSON.stringify(pr.startHint)+" w="+pr.sets[0].w);
   T("start: aims lighter than your row (new movement)", +pr.sets[0].w>0&&+pr.sets[0].w<135, pr.sets[0].w);
-  STATE.workouts=[sess(logged("bb_push_press",135,8))];
-  const op=buildLoggable(ob("bb_ohp"));
+  STATE.workouts=[sess(logged("db_ohp",45,8))];
+  const op=buildLoggable(ob("bb_seated_ohp"));
   T("start: a stronger variant (push press, leg drive) is not used for a strict press", !op.startHint&&op.sets[0].w==="", JSON.stringify(op.startHint));
   STATE.workouts=[sess(logged("inverted_row",25,10))];
   const iv=buildLoggable(ob("bb_pause_row"));
@@ -751,14 +752,14 @@ await (async()=>{
     worst.tri=Math.max(worst.tri,d.filter(e=>jobsOf(e.id).includes("triceps")).length);
     worst.press=Math.max(worst.press,d.filter(isPress).length);
     const order=[]; w.groups.forEach(g=>g.items.forEach(id=>order.push(ob(id)))); worst.run=Math.max(worst.run,pressRun(order.filter(Boolean))); });
-  T("reachable: triceps dips / bench dip appear on Push days", !!(seen.tricep_dips||seen.bench_dip), Object.keys(seen).filter(k=>/dip|cgbp/.test(k)).join(","));
+  T("reachable: a triceps press (close-grip bench, triceps dips) appears on Push days", !!(seen.tricep_dips||seen.cgbp), Object.keys(seen).filter(k=>/dip|cgbp/.test(k)).join(","));
   T("push caps hold at 30/45/60: <=2 triceps moves", worst.tri<=2, worst.tri);
   T("push caps hold at 30/45/60: <=3 pressing lifts", worst.press<=3, worst.press);
   T("push caps hold at 30/45/60: never 3 presses in a row", worst.run<3, worst.run);
   seen={}; let gl=0, er=0;
   for(const dur of [30,45,60]) seq("lower",dur,40).forEach(w=>{ const d=defsOf(w); if(dur===45) d.forEach(e=>seen[e.id]=1);
     gl=Math.max(gl,d.filter(e=>jobsOf(e.id).includes("glute_iso")).length); er=Math.max(er,d.filter(e=>(e.primary||[])[0]==="erectors").length); });
-  T("reachable: a low-back isolation move appears on Lower days", !!(seen.superman||seen.back_ext), Object.keys(seen).filter(k=>/superman|back_ext/.test(k)).join(","));
+  T("v52: lifts you banned or that are off by default never appear", !["superman","back_ext","db_fly_floor","front_raise","bench_dip","kickback_tri","pushdown_bar","pushdown_rev","band_pull_apart"].some(k=>seen[k]));
   T("lower caps hold at 30/45/60: <=2 glute isolations", gl<=2, gl);
   T("lower caps hold at 30/45/60: <=1 low-back isolation", er<=1, er);
   STATE.workouts=savedWk; STATE.settings.goal=savedGoal; }
@@ -774,7 +775,7 @@ await (async()=>{
   STATE.settings.blocked=savedBl;
   c=swapCandidates({id:"cable_crunch"},w);
   T("swap: the core exercise on a Pull day swaps to core only", c.length>0&&c.every(x=>(x.ex.primary||[]).includes("core")), c.slice(0,4).map(x=>x.ex.id).join(","));
-  w=mkW("push",["bb_bench","bb_ohp","incline_db_fly","pushdown","lat_raise","decline_situp"]);
+  w=mkW("push",["bb_bench","db_ohp","incline_db_fly","pushdown","lat_raise","decline_situp"]);
   c=swapCandidates({id:"decline_situp"},w);
   T("swap: the core exercise on a Push day swaps to core only", c.length>0&&c.every(x=>(x.ex.primary||[]).includes("core")), c.slice(0,4).map(x=>x.ex.id).join(","));
   STATE.workouts=savedWk; }
@@ -847,7 +848,7 @@ await (async()=>{
   T("layout: Clear appears in the ••• menu", h.includes('data-action="discard"'));
   T("layout: Clear asks before throwing the workout away", /if\(a==="discard"\)\{ if\(!confirm\(/.test(__html));
   // 9: Today's session comes before the readiness panel, which is collapsed by default
-  T("layout: Today's session is above Recovery readiness", h.indexOf("Today’s session")>=0&&h.indexOf("Today’s session")<h.indexOf("Recovery readiness"));
+  T("layout: Today's session is above Recovery readiness", h.indexOf("wo-title")>=0&&h.indexOf("wo-title")<h.indexOf("Recovery readiness"));
   T("layout: readiness collapsed by default (no grid)", !h.includes('class="stack-grid"'));
   UI.rdOpen=true; renderToday(); T("layout: readiness grid shows when opened", global.viewHTML.includes('class="stack-grid"')); UI.rdOpen=false;
   // 10 (v52, user 2026-11-23 "put that back"): Swap, How-to, History and Pin are on the card
@@ -868,14 +869,16 @@ await (async()=>{
   // 11: a straight set's header shows the same rest as its timer (was hardcoded "rest 2:00")
   const sg=STATE.current.groups.find(g=>g.type==="straight");
   if(sg){ const le=STATE.current.exercises.find(e=>e.id===sg.items[0]);
-    T("layout: straight-set header rest = timer rest", global.viewHTML.includes("rest "+fmt(restFor(le))+"</span>"), fmt(restFor(le))); }
+    T("layout: straight-set header rest = timer rest", new RegExp('data-action="rest"[^>]*data-key="'+le.id+'"[\\s\\S]{0,200}?</svg>'+fmt(restFor(le))+"</button>").test(global.viewHTML), fmt(restFor(le))); }
   else T("layout: push session has a straight set to check", false, JSON.stringify(STATE.current.groups.map(g=>g.type)));
   T("layout: no hardcoded 'rest 2:00' left", !/"rest 2:00"/.test(__html));
   // 12: the style switch is hidden when the goal decides the style, shown when it doesn't
-  STATE.current=null; renderToday();
-  T("layout: style switch hidden for a circuit goal", !global.viewHTML.includes('id="modeSeg"')&&global.viewHTML.includes("set by your goal"));
+  // v52: the picker folds away; opened, the style can always be picked for one workout (the goal only sets the default)
+  STATE.current=null; UI.pickOpen=false; renderToday(); T("v52: the picker is folded away until asked for", !global.viewHTML.includes('id="modeSeg"')&&global.viewHTML.includes('data-action="pickopen"'));
+  UI.pickOpen=true; renderToday();
+  T("v52: a circuit goal still offers Normal sets, with Circuits on", /id="modeSeg"[\s\S]*?class="on"[^>]*>Circuits/.test(global.viewHTML)&&/id="modeSeg"[\s\S]*?>Normal sets/.test(global.viewHTML), (global.viewHTML.match(/id="modeSeg"[\s\S]{0,300}/)||[""])[0]);
   STATE.settings.goal="general"; renderToday();
-  T("layout: style switch shown when the goal doesn't decide", global.viewHTML.includes('id="modeSeg"'));
+  T("layout: style switch shown when the goal doesn't decide", global.viewHTML.includes('id="modeSeg"')); UI.pickOpen=false;
   STATE.current=savedCur; STATE.settings.goal=savedGoal; UI.moreOpen=savedOpen; UI.rdOpen=savedRd; }
 // --- v49 Training Coach: memory (notes), blocks, check-ins, debriefs, the app's own numbers ---
 { T("coach v49: module exists", typeof coachSt==="function"&&typeof coachNumbers==="function"&&typeof blockWeek==="function"&&typeof checkinDue==="function");
@@ -955,12 +958,12 @@ await (async()=>{
   delete navigator.share;
   // Today cards
   STATE.tab="today"; renderToday(); let h=global.viewHTML;
-  T("today: after a check-in goes out, the card asks for Claude's reply", h.includes("Your coach's reply")&&h.includes('data-action="coachimport"')&&!h.includes('data-action="coachcheckin"'));
+  T("today: after a check-in goes out, the card asks for Claude's reply", h.includes("Copy your coach's whole reply")&&/class="btn primary" data-action="coachimport"/.test(h)&&h.includes('data-action="coachreplyx"'));
   coachSt().lastCheckin=0; coachSt().replyPending=0; renderToday(); h=global.viewHTML;
   T("today: check-in card shows when due", h.includes('data-action="coachcheckin"')&&h.includes('data-action="coachskip"'));
   coachApply(coachPlan({v:1,actions:[{do:"block",name:"Base <b>",weeks:6,start:ymdOf(now)}]})); renderToday(); h=global.viewHTML;
   T("today: the running block shows its week, escaped", h.includes("Base &lt;b&gt;")&&!h.includes("Base <b>")&&h.includes("week 1 of 6"));
-  STATE.current=generate("push",45,"circuit"); renderToday(); h=global.viewHTML;
+  STATE.current=generate("push",45,"circuit"); STATE.current.startedAt=Date.now(); renderToday(); h=global.viewHTML;
   T("today: no coach cards mid-workout", !h.includes('data-action="coachcheckin"'));
   UI.moreOpen.add("woactions"); renderToday(); T("workout menu: Ask your coach opens the ask menu", global.viewHTML.includes('data-action="coachaskmenu"')); UI.moreOpen.delete("woactions");
   const bs=coachBrief("short"); T("ask: short-on-time brief carries the request and today's workout", bs.includes(COACH_ASKS.short)&&bs.includes("== TODAY'S WORKOUT"));
@@ -1137,10 +1140,10 @@ await (async()=>{
     T("v50: No changes clears the reply card", /a==="coachreplyx"\)\{ coachSt\(\)\.replyPending=0;/.test(__html));
     { const c=coachSt(); c.replyPending=0; c.lastCheckin=d0; c.notes=[{id:"nd1",t:1,kind:"watch",text:"Knee <check> again",review:"2026-11-15"},{id:"nd2",t:1,kind:"goal",text:"Later note here",review:"2026-11-20"}]; }
     renderToday(); let h=global.viewHTML;
-    T("v50: a note due today shows on Today (escaped); a later one doesn't", h.includes("due for review")&&h.includes("Knee &lt;check&gt; again")&&!h.includes("Later note here"));
+    T("v50: a note due today shows on Today (escaped); a later one doesn't", h.includes("Due for review")&&h.includes("Knee &lt;check&gt; again")&&!h.includes("Later note here"));
     coachSt().reviewSnooze=d0; renderToday();
-    T("v50: Later hides it for today", !global.viewHTML.includes("due for review"));
-    Date.now=()=>d0+DAY; renderToday(); T("v50: it comes back the next day", global.viewHTML.includes("due for review")); Date.now=()=>d0;
+    T("v50: Later hides it for today", !global.viewHTML.includes("Due for review"));
+    Date.now=()=>d0+DAY; renderToday(); T("v50: it comes back the next day", global.viewHTML.includes("Due for review")); Date.now=()=>d0;
     coachSt().reviewSnooze=0; coachSt().lastCheckin=0; coachSt().checkinDay=0; renderToday(); h=global.viewHTML;
     T("v50: when the check-in is due it covers the due notes", !h.includes("due for review")&&h.includes('data-action="coachcheckin"'));
     const rb=coachBrief("review"); T("v50: the review brief asks about the DUE notes", rb.includes(COACH_ASKS.review)&&rb.includes("— DUE"));
@@ -1148,7 +1151,7 @@ await (async()=>{
     STATE.settings.coach={}; navigator.share=async()=>{};
     await coachExport("checkin"); await coachExport("short");
     coachApply(coachPlan({v:1,actions:[{do:"workout",focus:"pull",groups:[["bb_row"]],save:true}]}));
-    T("QA50: a workout reply doesn't clear the check-in's reply card", replyPending(Date.now())===true);
+    T("v52: importing a reply after the check-in clears the reminder, whatever it holds", replyPending(Date.now())===false);
     await coachExport("checkin"); coachApply(coachPlan({v:1,actions:[{do:"note",kind:"goal",text:"Check-in reply note."}]}));
     T("QA50: the check-in's own reply still clears it", replyPending(Date.now())===false);
     delete navigator.share; STATE.current=null;
@@ -1157,7 +1160,7 @@ await (async()=>{
     let pr=coachPlan({v:1,actions:[{do:"note_review",id:"nr1",review:"2026-11-29"},{do:"note_review",id:"nr1x",review:"2026-11-29"},{do:"note_review",id:"nr1",review:"2026-11-01"}]});
     T("QA50: note_review accepted; unknown id and a past date skipped", pr.changes.length===1&&pr.skipped.length===2, pr.skipped.join(" | "));
     coachApply(pr); renderToday();
-    T("QA50: a re-dated note leaves Today until its new date", coachSt().notes[0].review==="2026-11-29"&&dueNotes(d0+DAY).length===0&&dueNotes(at(2026,11,29,9)).length===1&&!global.viewHTML.includes("due for review"));
+    T("QA50: a re-dated note leaves Today until its new date", coachSt().notes[0].review==="2026-11-29"&&dueNotes(d0+DAY).length===0&&dueNotes(at(2026,11,29,9)).length===1&&!global.viewHTML.includes("Due for review"));
     T("QA50: note_review together with note_remove is skipped", coachPlan({v:1,actions:[{do:"note_remove",id:"nr1"},{do:"note_review",id:"nr1",review:"2026-12-01"}]}).skipped.length===1);
     T("QA50: the review and check-in asks tell the coach to re-date or remove every DUE note", /note_review/.test(COACH_ASKS.review)&&/note_review/.test(COACH_ASKS.checkin)&&coachBrief().includes('{"do":"note_review"'));
     // the reply card follows a backup from another device
@@ -1168,7 +1171,7 @@ await (async()=>{
     // deload card only says "one set fewer" when a set was dropped
     { STATE.settings.coach={block:{name:"Base",weeks:4,start:"2026-10-25",deload:4,t:d0-30*DAY}}; const capId=Object.keys(EX_SET_CAP).find(id=>EX_SET_CAP[id]<=2&&ob(id));
       if(capId){ const x=buildLoggable(ob(capId)); STATE.current={id:"dlq",date:d0,focus:"core",focusName:"Core",duration:45,mode:"circuit",exercises:[x],conditioning:[],groups:[{type:"straight",items:[capId]}],note:""}; renderToday();
-        T("QA50: a 2-set exercise in the deload week isn't called 'one set fewer'", x.deload===true&&x.deloadFewer===false&&!global.viewHTML.includes("one set fewer")&&global.viewHTML.includes("already at the fewest sets"), capId+" "+x.sets.length); }
+        T("QA50: a 2-set exercise in the deload week isn't called 'one set fewer'", x.deload===true&&x.deloadFewer===false&&!/Deload week — (?:lighter[^<]*)?one set fewer/.test(global.viewHTML)&&global.viewHTML.includes("already at the fewest sets"), capId+" "+x.sets.length); }
       else T("QA50: an exercise capped at 2 sets exists to check", false);
       STATE.current=null; STATE.settings.coach={}; }
     T("QA50: long words in a Today card wrap instead of running off the screen", /\.backup-nudge small\{[^}]*overflow-wrap:anywhere/.test(__html));
@@ -1292,7 +1295,7 @@ await (async()=>{
   const bl=buildLoggable(ob("bb_squat")); T("v51: a planned lift shows the block's range", /× 4–6$/.test(bl.scheme), bl.scheme);
   STATE.workouts=[{id:"rs",date:now-3*864e5,focus:"lower",focusName:"Lower",exercises:[{id:"bb_squat",scheme:"4 × 6–10",sets:[1,2,3].map(()=>({w:"185",reps:"10",done:true}))}],conditioning:[],groups:[]}];
   const bw2=+buildLoggable(ob("bb_squat")).sets[0].w; T("v51: the weight is adjusted to the block's lower reps", bw2>185, bw2);
-  T("v51: brief shows the block's ranges and what is planned now", coachBrief().includes("Rep ranges the app plans while the block runs: compound 4–6, accessory 8–10")&&coachBrief().includes("Planned now (sets × reps, rest): compound 4 × 4–6, 1:00"));
+  T("v51: brief shows the block's ranges and what is planned now", coachBrief().includes("Rep ranges the app plans while the block runs: compound 4–6, accessory 8–10")&&coachBrief().includes("Planned now (sets × reps, rest): compound 3 × 4–6, 1:00"));
   STATE.settings.coach.block.start=ymd(now+7*864e5); T("v51: before the block starts, the goal's ranges", schemeFor("compound").reps===beforeC);
   STATE.settings.coach.block.start=ymd(now-40*864e5); T("v51: after the block ends, the goal's ranges", schemeFor("compound").reps===beforeC);
   STATE.settings.coach.block.start=ymd(now); const bk=JSON.parse(backupJSON()); STATE.settings.coach={};
@@ -1323,7 +1326,7 @@ await (async()=>{
   STATE.workouts=[];
   // A4: a pin in the same reply unbans, so the drill isn't dropped
   STATE.settings.blocked=["sled_sprint"]; p=coachPlan({v:1,actions:[{do:"pin",ids:["sled_sprint"]},{do:"cardio",blocks:[{id:"sled_sprint"},{id:"ski_ss"}]}]});
-  T("QA51: a drill pinned in the same reply is used", !/is banned/.test(p.skipped.join("|"))&&/Sled sprint/.test((p.changes.find(c=>c.kind==="cardio")||{desc:""}).desc), p.skipped.join(" | ")); STATE.settings.blocked=[]; STATE.settings.pinned=[];
+  T("v52: the coach can't pin a banned drill back in", /you banned it/.test(p.skipped.join("|"))&&!/Sled sprint/.test(p.changes.map(c=>c.desc).join("|")), p.skipped.join(" | ")); STATE.settings.blocked=[]; STATE.settings.pinned=[];
   // A5: the duration message names the length actually used
   p=coachPlan({v:1,actions:[{do:"cardio",duration:5,blocks:[{id:"ski_ss",min:2},{id:"ski_int",min:3}]}]});
   T("QA51: the duration message names the length used", /duration must be 10–90 minutes — 30 used/.test(p.skipped.join("|"))&&/· 30 min,/.test(p.changes[0].desc), p.skipped.join(" | "));

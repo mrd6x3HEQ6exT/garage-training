@@ -52,7 +52,7 @@ async function __audit(){
   const musc=d=>new Set([...(d.primary||[]),...(d.secondary||[])]);
   const flat=w=>{ const o=[]; (w.groups||[]).forEach(g=>g.items.forEach(id=>o.push(id))); w.exercises.forEach(e=>{ if(!o.includes(e.id)) o.push(e.id); }); return o; };
   const CHECKS=[
-    {id:"job_cap",kind:"RULE",label:"over a job cap (rows / triceps / rear-delt+upper-back / glute iso / barbell presses ≤2; bench variants ≤1; presses ≤3)",
+    {id:"job_cap",kind:"RULE",label:"over a job cap (rows / triceps / rear-delt+upper-back / glute iso / barbell presses ≤2; barbell bench ≤1; bench variants ≤2; presses ≤3)",
       fn:w=>{ const c={}; w.exercises.forEach(e=>{ jobsOf(e.id).forEach(j=>{ c[j]=(c[j]||0)+1; }); }); const b=Object.keys(c).filter(j=>c[j]>jobCap(j)); return b.length?b.map(j=>j+"×"+c[j]).join(","):null; }},
     {id:"press_run",kind:"RULE",label:"3 pressing lifts in a row",
       fn:w=>{ const o=flat(w).map(D); return pressRun(o)>=3?o.filter(Boolean).map(x=>x.id+(isPress(x)?"*":"")).join(","):null; }},
@@ -61,7 +61,9 @@ async function __audit(){
     {id:"muscle_cap",kind:"RULE",label:"more than 4 exercises on one primary muscle",
       fn:(w,c)=>{ if(c.focus==="core") return null; const m={}; w.exercises.forEach(e=>{ const p=((D(e.id)||{}).primary||[])[0]; if(p&&p!=="core") m[p]=(m[p]||0)+1; }); const b=Object.keys(m).filter(k=>m[k]>4); return b.length?b.map(k=>k+"×"+m[k]).join(","):null; }},
     {id:"compound_cap",kind:"RULE",label:"more compound lifts than the session allows",
-      fn:(w,c)=>{ if(c.focus==="core") return null; const n=w.exercises.filter(e=>(D(e.id)||{}).role==="compound").length; const cap=c.dur>=45?2:1; return n>cap?"compounds×"+n:null; }},
+      fn:(w,c)=>{ if(c.focus==="core") return null; const n=w.exercises.filter(e=>(D(e.id)||{}).role==="compound").length; const cap=compCapFor(c.focus,c.dur); return n>cap?"compounds×"+n:null; }},
+    {id:"iso_cap",kind:"RULE",label:"more isolation lifts than the session allows (COACHING.md §5)",
+      fn:(w,c)=>{ if(c.focus==="core") return null; const n=w.exercises.filter(e=>(D(e.id)||{}).role==="isolation").length; return n>isoCapFor(c.focus,c.dur)?"isolations×"+n:null; }},
     {id:"core_fx",kind:"RULE",label:"too many core exercises doing the same job",
       fn:w=>{ const lim=w.exercises.length>=8?3:2; const c={}; w.exercises.forEach(e=>{ const fx=(D(e.id)||{}).cfx; if(fx) c[fx]=(c[fx]||0)+1; }); const b=Object.keys(c).filter(k=>c[k]>lim); return b.length?b.map(k=>k+"×"+c[k]).join(","):null; }},
     {id:"two_comp_group",kind:"RULE",label:"two compound lifts in one circuit",
@@ -72,23 +74,25 @@ async function __audit(){
       fn:w=>{ const e=w.exercises.find(e=>{ const d=D(e.id)||{}; return e.sets.some(s=>s.drop)&&!((d.metric||"reps")==="reps"&&(d.requires||[]).some(r=>DROP_LOADS.includes(r))); }); return e?e.id:null; }},
     {id:"reps_range",kind:"RULE",label:"planned reps outside the scheme",
       fn:w=>{ for(const e of w.exercises){ const m=String(e.scheme||"").match(/(\d+)\s*[–-]\s*(\d+)(s?)/); if(!m||m[3]||e.metric==="time") continue; const s=e.sets.find(s=>!s.drop&&+s.reps>0&&(+s.reps<+m[1]||+s.reps>+m[2])); if(s) return e.id+" "+s.reps+" vs "+m[1]+"–"+m[2]; } return null; }},
-    {id:"hinge_on_pull",kind:"RULE",label:"hinge on a Pull day",
-      fn:(w,c)=>{ if(c.focus!=="pull") return null; const d=w.exercises.map(e=>D(e.id)).find(d=>d&&d.pattern==="hinge"); return d?d.id:null; }},
+    {id:"hinge_on_pull",kind:"RULE",label:"hinge on a Pull or Upper day",
+      fn:(w,c)=>{ if(c.focus!=="pull"&&c.focus!=="upper") return null; const d=w.exercises.map(e=>D(e.id)).find(d=>d&&d.pattern==="hinge"); return d?d.id:null; }},
     {id:"lower_quads",kind:"RULE",label:"Lower day with fewer than 2 quad exercises",
       fn:(w,c)=>{ if(c.focus!=="lower") return null; const q=w.exercises.filter(e=>((D(e.id)||{}).primary||[]).includes("quads")).length; return q<2?"quads×"+q:null; }},
     {id:"banned",kind:"RULE",label:"banned exercise in the session",
       fn:(w,c)=>{ const e=w.exercises.find(e=>(c.blocked||[]).includes(e.id)); return e?e.id:null; }},
     {id:"injury_flag",kind:"RULE",label:"exercise flagged by your injury settings",
       fn:w=>{ const e=w.exercises.find(e=>{ const d=D(e.id); return d&&exInjuryHits(d).length; }); return e?e.id:null; }},
-    {id:"repeat",kind:"RULE",label:"repeats a non-(+) exercise from the last session of this type (with fresh options available)",
+    {id:"repeat",kind:"INFO",label:"has at least one non-(+) exercise from the last session of this type (allowed since v52: recency lowers the odds)",
       fn:(w,c)=>{ if(!c.prevIds||c.fallback) return null; const e=w.exercises.find(e=>c.prevIds.includes(e.id)&&(c.plus||{})[e.id]!==1); return e?e.id:null; }},
-    {id:"repeat_fallback",kind:"INFO",label:"repeat allowed because nothing fresh fit the caps (designed fallback — watch the rate)",
-      fn:(w,c)=>{ if(!c.prevIds||!c.fallback) return null; const e=w.exercises.find(e=>c.prevIds.includes(e.id)&&(c.plus||{})[e.id]!==1); return e?e.id:null; }},
+    {id:"repeat_most",kind:"RULE",label:"over half the lifts repeat the last session of this type",
+      fn:(w,c)=>{ if(!c.prevIds) return null; const r=w.exercises.filter(e=>c.prevIds.includes(e.id)); return r.length>w.exercises.length/2?r.map(e=>e.id).join(","):null; }},
+    {id:"different",kind:"RULE",label:"“Give me something different” kept over half the lifts",
+      fn:(w,c)=>{ if(!c.other) return null; const r=c.other.filter(id=>w.exercises.some(e=>e.id===id)); return r.length>c.other.length/2?r.join(","):null; }},
     // COACHING.md §4 — read from the app's own MUST_HAVES (single source of truth), plus core.
     {id:"musthave",kind:"RULE",label:"missing a must-have (COACHING.md §4)",
       fn:(w,c)=>{ const d=w.exercises.map(e=>D(e.id)).filter(Boolean); const list=(typeof MUST_HAVES!=="undefined"&&MUST_HAVES[c.focus])||[];
-        const miss=list.filter(m=>m.need!=="2nd hamstring exercise"&&!m.ok(d)).map(m=>m.need);
-        if(["push","pull","lower"].includes(c.focus)&&!d.some(x=>(x.primary||[]).includes("core"))) miss.push("core");
+        const miss=list.filter(m=>!m.ok(d)).map(m=>m.need);
+        if(["upper","push","pull","lower"].includes(c.focus)&&!d.some(x=>(x.primary||[]).includes("core"))) miss.push("core");
         return miss.length?miss.join(", "):null; }},
     {id:"same_muscle_circuit",kind:"RULE",label:"circuit pairs two exercises on the same main muscle (COACHING.md §6)",
       fn:(w,c)=>{ if(c.focus==="core") return null; for(const g of (w.groups||[])){ const ds=g.items.map(D).filter(Boolean); const p={}; for(const x of ds) for(const k of (x.primary||[])){ if(k==="core") continue; if(p[k]) return g.items.join("+"); p[k]=1; } } return null; }},
@@ -103,21 +107,23 @@ async function __audit(){
   const FIX={
     job_cap:[mk("pull",45,[["pulldown"],["bb_row"],["db_row"],["lm_row"]]),ctx0("pull",45)],
     // the user's real Push session, 2026-10-19 (Smith incline, push press, close-grip bench, ...)
-    press_run:[mk("push",45,[["bb_incl"],["bb_push_press"],["cgbp"],["pushdown_bar","lat_raise"],["cable_oh_ext"]]),ctx0("push",45)],
-    family_dup:[mk("push",45,[["bb_bench"],["db_bench"]]),ctx0("push",45)],
+    press_run:[mk("push",45,[["bb_incl"],["db_ohp"],["cgbp"],["pushdown","lat_raise"],["cable_oh_ext"]]),ctx0("push",45)],
+    family_dup:[mk("push",45,[["bb_bench"],["bb_incl"]]),ctx0("push",45)],
     muscle_cap:[mk("pull",45,[["pulldown"],["bb_row"],["db_row"],["low_row"],["sa_pulldown"]]),ctx0("pull",45)],
-    compound_cap:[mk("push",45,[["bb_bench"],["bb_ohp"],["dips"]]),ctx0("push",45)],
+    compound_cap:[mk("push",45,[["bb_bench"],["db_ohp"],["dips"]]),ctx0("push",45)],
+    iso_cap:[mk("upper",45,[["skull"],["lat_raise"],["hammer"]]),ctx0("upper",45)],
     core_fx:[mk("core",45,[antiext]),ctx0("core",45)],
-    two_comp_group:[mk("push",45,[["bb_bench","bb_ohp"]]),ctx0("push",45)],
+    two_comp_group:[mk("push",45,[["bb_bench","db_ohp"]]),ctx0("push",45)],
     prefatigue:[mk("push",45,[["skull"],["bb_bench"]]),ctx0("push",45)],
-    drop_nonload:[mk("lower",60,[["superman"]],[w=>w.exercises[0].sets.push({w:"",reps:"",drop:true})]),ctx0("lower",60)],
+    drop_nonload:[mk("lower",60,[["nordic"]],[w=>w.exercises[0].sets.push({w:"",reps:"",drop:true})]),ctx0("lower",60)],
     reps_range:[mk("pull",45,[["iyt_raise"]],[w=>{ w.exercises[0].scheme="3 × 15–20"; }]),ctx0("pull",45)],
     hinge_on_pull:[mk("pull",45,[["pulldown"],["deadlift"]]),ctx0("pull",45)],
     lower_quads:[mk("lower",60,[["bb_squat"],["bb_rdl"]]),ctx0("lower",60)],
-    banned:[mk("push",45,[["bb_ohp"]]),ctx0("push",45,{blocked:["bb_ohp"]})],
-    injury_flag:[mk("push",45,[["bb_ohp"]]),ctx0("push",45),"shoulder"],
+    banned:[mk("push",45,[["db_ohp"]]),ctx0("push",45,{blocked:["db_ohp"]})],
+    injury_flag:[mk("push",45,[["db_ohp"]]),ctx0("push",45),"shoulder"],
     repeat:[mk("push",45,[["db_ohp"]]),ctx0("push",45,{prevIds:["db_ohp"]})],
-    repeat_fallback:[mk("push",45,[["db_ohp"]]),ctx0("push",45,{prevIds:["db_ohp"],fallback:1})],
+    repeat_most:[mk("push",45,[["db_ohp"],["bb_bench"],["lat_raise"]]),ctx0("push",45,{prevIds:["db_ohp","bb_bench"]})],
+    different:[mk("push",45,[["db_ohp"],["bb_bench"],["lat_raise"]]),ctx0("push",45,{other:["db_ohp","bb_bench","skull"]})],
     musthave:[mk("push",45,[["lat_raise"],["pushdown"]]),ctx0("push",45)],
     same_muscle_circuit:[mk("push",45,[["pushdown","skull"]]),ctx0("push",45)],
   };
@@ -128,7 +134,7 @@ async function __audit(){
     let hit=null; try{ hit=c.fn(f[0],f[1]); }catch(e){ hit=null; selftest.push(c.id+": threw "+e.message); }
     STATE.settings.injuries=savedInj;
     if(!hit) selftest.push(c.id+": did NOT fire on its known-bad fixture"); }
-  const good=mk("push",45,[["bb_bench"],["db_ohp"],["incline_db_fly","pushdown"],["lat_raise","cable_crunch"]]); const gctx=ctx0("push",45);
+  const good=mk("push",45,[["bb_bench"],["db_ohp"],["pushdown","cable_crunch"],["lat_raise"],["db_incl"]]); const gctx=ctx0("push",45);
   STATE.settings.injuries=[];
   for(const c of CHECKS){ let hit=null; try{ hit=c.fn(good,gctx); }catch(e){} if(hit) selftest.push(c.id+": fired on the known-good session ("+hit+")"); }
   STATE.settings.injuries=savedInj;
@@ -153,13 +159,11 @@ async function __audit(){
       if((w.exercises||[]).length){
         const r=F(f); r.n++; r.dur[dur]=(r.dur[dur]||0)+1; r.size+=w.exercises.length; r.est+=estimateSessionSec(w)/60;
         const prev=STATE.workouts.find(x=>!x.ref&&x.focus===f&&(x.exercises||[]).length);
-        const ctx={focus:f,dur,prevIds:prev?prev.exercises.map(e=>e.id):null,plus,blocked,fallback:(typeof PICK_REPEAT_FALLBACK!=="undefined"?PICK_REPEAT_FALLBACK:0)};
+        const ctx={focus:f,dur,prevIds:prev?prev.exercises.map(e=>e.id):null,plus,blocked,other:generate(f,dur,STATE.settings.mode||"strength",{avoid:new Set(w.exercises.map(e=>e.id))}).exercises.map(e=>e.id)};
         CHECKS.forEach(c=>{ const h=c.fn(w,ctx); if(h){ r.hits[c.id]=(r.hits[c.id]||0)+1; if(!r.ex[c.id]) r.ex[c.id]=h+"   ["+flat(w).join(",")+"]"; } });
         if(rnd()<A.swap){ const idx=Math.floor(rnd()*w.exercises.length); const old=w.exercises[idx]; const cands=swapCandidates({id:old.id},w);
           if(cands.length){ const ne=cands[0].ex; r.swaps++;
-            w.groups.forEach(g=>{ const gi=g.items.indexOf(old.id); if(gi>=0) g.items[gi]=ne.id; });
-            const nl=buildLoggable(ne); const ow=old.sets.filter(s=>!s.drop); nl.sets.forEach((s,i)=>{ const o=ow[i]||ow[ow.length-1]; if(o&&(s.reps===""||s.reps==null)) s.reps=o.reps; });
-            w.exercises[idx]=nl; normalizeGroupSets(w);
+            ctx.other=null; swapInto(w,idx,ne); // the same code a tap on Swap runs
             CHECKS.forEach(c=>{ const h=c.fn(w,ctx); if(h){ r.swapHits[c.id]=(r.swapHits[c.id]||0)+1; if(!r.swapEx[c.id]) r.swapEx[c.id]=old.id+"→"+ne.id+": "+h; } }); } }
         // the simulated user follows the overload hint, then logs the session
         w.exercises.forEach(e=>{ const hint=overloadHint(e); const m=hint&&/try (\d+(?:\.\d+)?) lb/.exec(hint.text); if(m) e.sets.forEach(s=>{ if(!s.drop) s.w=m[1]; });
@@ -169,7 +173,7 @@ async function __audit(){
           const top=parseTopReps(e.scheme)||10, lo=+((String(e.scheme).match(/(\d+)\s*[–-]/)||[])[1]||top);
           e.sets.forEach(s=>{ const planned=+s.reps>0?+s.reps:lo; s.reps=String(Math.max(1,planned+[-2,-1,0,0,1,1,2,3][Math.floor(rnd()*8)])); s.done=true; });
           const ws=e.sets.filter(s=>!s.drop).map(s=>+s.w).filter(x=>x>0); if(ws.length){ const pr=R.progress[e.id]=R.progress[e.id]||[]; pr.push(Math.max(...ws)); }
-          R.appear[e.id]=(R.appear[e.id]||0)+1; r.distinct[e.id]=1;
+          R.appear[e.id]=(R.appear[e.id]||0)+1; r.distinct[e.id]=(r.distinct[e.id]||0)+1;
           const W=R.weekly[wk]=R.weekly[wk]||{}; const sets=e.sets.filter(s=>!s.drop).length;
           (d0.primary||[]).forEach(m=>W[m]=(W[m]||0)+sets); (d0.secondary||[]).forEach(m=>W[m]=(W[m]||0)+0.5*sets); });
         if(A.sample&&wk===A.weeks-1) R.sample.push(exportSessionTxt(w,{}).split("\nSETTINGS CONTEXT")[0]);
@@ -178,7 +182,7 @@ async function __audit(){
     }
   }
   const owned=ownedCaps(); R.never=EXERCISES.filter(e=>e.type==="strength"&&!e.custom&&exAvailable(e,owned)&&!blocked.includes(e.id)&&!R.appear[e.id]).map(e=>e.id);
-  Object.values(R.foci).forEach(r=>{ r.distinct=Object.keys(r.distinct).length; });
+  Object.values(R.foci).forEach(r=>{ r.top=r.distinct; r.distinct=Object.keys(r.distinct).length; }); R.liked=Object.keys(plus).filter(k=>plus[k]===1); R.two=KNEE_FLEX.concat(["bb_calf_raise","seated_calf"]);
   const pg={up:0,flat:0,down:0,n:0}; for(const id in R.progress){ const a=R.progress[id]; if(a.length<4) continue; pg.n++; const q=Math.max(1,Math.floor(a.length/4)); const f0=a.slice(0,q).reduce((x,y)=>x+y,0)/q, f1=a.slice(-q).reduce((x,y)=>x+y,0)/q; if(f1>f0*1.02) pg.up++; else if(f1<f0*0.98) pg.down++; else pg.flat++; }
   R.progress=pg;
   console.log("__AUDIT_JSON__"+JSON.stringify(R));
@@ -199,8 +203,8 @@ async function parentMain(){
   const bk=JSON.parse(fs.readFileSync(backup,"utf8"));
   // aggregate
   const R0=runs[0]; const checks=R0.checks; const foci={};
-  runs.forEach(R=>{ for(const f in R.foci){ const a=foci[f]=foci[f]||{n:0,size:0,est:0,dur:{},swaps:0,hits:{},swapHits:{},ex:{},swapEx:{},distinct:0};
-    const r=R.foci[f]; a.n+=r.n; a.size+=r.size; a.est+=r.est; a.swaps+=r.swaps; a.distinct+=r.distinct/args.runs;
+  runs.forEach(R=>{ for(const f in R.foci){ const a=foci[f]=foci[f]||{n:0,size:0,est:0,dur:{},swaps:0,hits:{},swapHits:{},ex:{},swapEx:{},distinct:0,top:{}};
+    const r=R.foci[f]; for(const k in r.top) a.top[k]=(a.top[k]||0)+r.top[k]; a.n+=r.n; a.size+=r.size; a.est+=r.est; a.swaps+=r.swaps; a.distinct+=r.distinct/args.runs;
     for(const k in r.dur) a.dur[k]=(a.dur[k]||0)+r.dur[k];
     for(const k in r.hits){ a.hits[k]=(a.hits[k]||0)+r.hits[k]; a.ex[k]=a.ex[k]||r.ex[k]; }
     for(const k in r.swapHits){ a.swapHits[k]=(a.swapHits[k]||0)+r.swapHits[k]; a.swapEx[k]=a.swapEx[k]||r.swapEx[k]; } } });
@@ -225,6 +229,8 @@ async function parentMain(){
     let any=false; checks.forEach(c=>{ const h=a.hits[c.id]||0; if(!h) return; any=true; if(c.kind==="RULE") ruleFail+=h;
       P("    "+String(pct(h,a.n)).padStart(3)+"%  "+c.kind.padEnd(5)+" "+c.label+"\n           e.g. "+a.ex[c.id]); });
     if(!any) P("      0%  no check fired");
+    { const top=Object.keys(a.top).sort((x,y)=>a.top[y]-a.top[x]); P("    most repeated: "+top.slice(0,8).map(k=>k+" "+pct(a.top[k],a.n)+"%"+(R0.liked.includes(k)?"+":"")).join(", "));
+      const over=top.filter(k=>a.top[k]>a.n/2&&!R0.liked.includes(k)&&!R0.two.includes(k)); if(over.length&&a.n>20) P("    WARN in over half the sessions (not liked, not one of two choices): "+over.join(", ")); }
     const sw=Object.keys(a.swapHits); if(a.swaps) P("    after "+a.swaps+" simulated swaps: "+(sw.length?sw.map(k=>k+" "+pct(a.swapHits[k],a.swaps)+"% (e.g. "+a.swapEx[k]+")").join("; "):"no check fired"));
   });
   // COACHING.md §2–3 (user-approved 2026-10-19): weekly targets and balance. WARN only (answer 5).
