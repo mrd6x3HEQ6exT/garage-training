@@ -47,7 +47,7 @@ WEEKLY VOLUME vs COACHING.md  (hard sets/week: primary = 1, secondary = 0.5; out
 
 OTHER
   never generated (available, not banned): iyt_raise, incline_db_fly, db_fly_floor, front_raise, band_pull_apart, bench_dip, kickback_tri, sa_pulldown, bb_seated_ohp, rack_pull, bb_bb_shrug, pushdown_bar, pushdown_rev, superman
-  load progression (exercises done 4+ times, first vs last quarter): up 64%, flat 25%, down 11%
+  load progression (exercises done 4+ times, first vs last quarter): up 64%, flat 26%, down 10%
   first-time loaded exercises with no planned weight (you type it once): 5 per run
   skipped sessions (simulated): 51 per run
 

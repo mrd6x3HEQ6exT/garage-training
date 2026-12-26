@@ -18,7 +18,8 @@ self.addEventListener('fetch', e => {
   const page = e.request.mode === 'navigate' && /^[^?#]*\/(index\.html)?([?#]|$)/.test(e.request.url); // "./?focus=upper" (a shortcut) is the same page as "./"
   const network = fetch(e.request).then(resp => {
     // v52: only a good answer replaces the offline copy (an error page used to be saved as the app)
-    if (resp.ok) { const cp = resp.clone(); caches.open(CACHE).then(c => c.put(page ? './' : e.request, cp)); }
+    // the font stylesheet comes from another site, so its answer is "opaque" (never ok): kept too, or a weak signal holds the screen blank
+    if (resp.ok || (resp.type === 'opaque' && !page)) { const cp = resp.clone(); caches.open(CACHE).then(c => c.put(page ? './' : e.request, cp)); }
     return resp;
   });
   e.waitUntil(network.then(() => {}, () => {}));
